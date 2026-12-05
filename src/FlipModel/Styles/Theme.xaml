@@ -35,11 +35,6 @@
             <SolidColorBrush x:Key="FlipModelMutedBrush" Color="#FF989CA3"/>
             <SolidColorBrush x:Key="FlipModelCardBrush" Color="#17FFFFFF"/>
             <SolidColorBrush x:Key="FlipModelCardHoverBrush" Color="#24FFFFFF"/>
-            <LinearGradientBrush x:Key="FlipModelAmbientBrush" StartPoint="0.72,0" EndPoint="0.05,1">
-                <GradientStop Color="#425B9DFF" Offset="0"/>
-                <GradientStop Color="#165B9DFF" Offset="0.38"/>
-                <GradientStop Color="#005B9DFF" Offset="1"/>
-            </LinearGradientBrush>
             <SolidColorBrush x:Key="FlipModelStrokeBrush" Color="#1AFFFFFF"/>
             <SolidColorBrush x:Key="FlipModelSubtleBrush" Color="#0AFFFFFF"/>
             <SolidColorBrush x:Key="FlipModelIconTileBrush" Color="#1F5B9DFF"/>
@@ -77,11 +72,6 @@
             <SolidColorBrush x:Key="FlipModelMutedBrush" Color="#FF5F6368"/>
             <SolidColorBrush x:Key="FlipModelCardBrush" Color="#C9FFFFFF"/>
             <SolidColorBrush x:Key="FlipModelCardHoverBrush" Color="#E8FFFFFF"/>
-            <LinearGradientBrush x:Key="FlipModelAmbientBrush" StartPoint="0.72,0" EndPoint="0.05,1">
-                <GradientStop Color="#245B9DFF" Offset="0"/>
-                <GradientStop Color="#0C5B9DFF" Offset="0.38"/>
-                <GradientStop Color="#005B9DFF" Offset="1"/>
-            </LinearGradientBrush>
             <SolidColorBrush x:Key="FlipModelStrokeBrush" Color="#14000000"/>
             <SolidColorBrush x:Key="FlipModelSubtleBrush" Color="#08000000"/>
             <SolidColorBrush x:Key="FlipModelIconTileBrush" Color="#140F6CBD"/>

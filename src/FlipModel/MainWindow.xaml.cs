@@ -45,11 +45,13 @@ public sealed partial class MainWindow : Window
         Root.ActualThemeChanged += (_, _) =>
         {
             ThemeManager.Refresh(this);
+            UpdateWebTheme();
             UpdateThemeGlyph();
         };
         Closed += Window_Closed;
 
         ThemeManager.Apply(this, settings.Theme);
+        UpdateWebTheme();
         UpdateThemeGlyph();
         UpdateActivityStatus();
     }
@@ -75,7 +77,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var path = Path.Combine(Paths.DataDir, "app.ico");
-            if (!File.Exists(path)) File.WriteAllBytes(path, Res.LoadBytes("app.ico"));
+            File.WriteAllBytes(path, Res.LoadBytes("app.ico"));
             AppWindow.SetIcon(path);
         }
         catch { }
@@ -104,6 +106,8 @@ public sealed partial class MainWindow : Window
         UpdateThemeGlyph();
     }
 
+    private void UpdateWebTheme() => WebBackground.SetTheme(ThemeManager.IsDark);
+
     private void UpdateThemeGlyph()
     {
         ThemeGlyph.Glyph = ThemeManager.IsDark ? "\uE706" : "\uE708";
@@ -118,8 +122,8 @@ public sealed partial class MainWindow : Window
         ContentDialog? dialog = null;
         var themes = new RadioButtons { MaxColumns = 3 };
         themes.Items.Add("System");
-        themes.Items.Add("Dark");
-        themes.Items.Add("Light");
+        themes.Items.Add("OLED black");
+        themes.Items.Add("Gray white");
         themes.SelectedIndex = SettingsStore.Current.Theme switch { "dark" => 1, "light" => 2, _ => 0 };
         themes.SelectionChanged += (_, _) =>
         {
@@ -152,7 +156,7 @@ public sealed partial class MainWindow : Window
 
         panel.Children.Add(new TextBlock
         {
-            Text = "FlipModel 1.0  ·  WinUI 3  ·  .NET 10  ·  MIT",
+            Text = "FlipModel 1.1  ·  WinUI 3  ·  .NET 10  ·  MIT",
             Style = (Style)Application.Current.Resources["SmallText"],
             Margin = new Thickness(0, 4, 0, 0)
         });

@@ -1,11 +1,8 @@
-using System.IO;
 using Microsoft.UI;
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Win32;
 using Windows.UI;
 using FlipModel.Core;
 
@@ -35,7 +32,7 @@ public static class ThemeManager
         };
         IsDark = root.ActualTheme == ElementTheme.Dark;
         UpdatePalette();
-        ApplyBackdrop(window, root, mode);
+        ApplyBackdrop(window, root);
         ApplyCaptionColors(window);
         Changed?.Invoke();
     }
@@ -47,41 +44,18 @@ public static class ThemeManager
         if (dark == IsDark) return;
         IsDark = dark;
         UpdatePalette();
-        ApplyBackdrop(window, root, CurrentMode);
+        ApplyBackdrop(window, root);
         ApplyCaptionColors(window);
         Changed?.Invoke();
     }
 
-    private static void ApplyBackdrop(Window window, FrameworkElement root, string mode)
+    private static void ApplyBackdrop(Window window, FrameworkElement root)
     {
-        var useMica = false;
-        try
-        {
-            if (MicaController.IsSupported())
-            {
-                var systemDark = SystemUsesDark();
-                useMica = mode == "system" || (mode == "dark" && systemDark) || (mode == "light" && !systemDark);
-            }
-        }
-        catch { useMica = false; }
-
-        if (root is not Grid grid) return;
-
-        if (useMica)
-        {
-            try
-            {
-                window.SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
-                grid.Background = new SolidColorBrush(Colors.Transparent);
-                return;
-            }
-            catch { }
-        }
-
+        // The animated web control paints the real background, so the window
+        // itself is always transparent. No Mica: dark mode must stay pure black.
         window.SystemBackdrop = null;
-        grid.Background = new SolidColorBrush(IsDark
-            ? Color.FromArgb(255, 26, 26, 29)
-            : Color.FromArgb(255, 243, 243, 243));
+        if (root is Panel panel)
+            panel.Background = new SolidColorBrush(Colors.Transparent);
     }
 
     private static void ApplyCaptionColors(Window window)
@@ -115,15 +89,5 @@ public static class ThemeManager
         Warning.Color = IsDark ? Color.FromArgb(255, 232, 184, 75) : Color.FromArgb(255, 138, 97, 0);
         Danger.Color = IsDark ? Color.FromArgb(255, 240, 96, 96) : Color.FromArgb(255, 196, 43, 28);
         Muted.Color = IsDark ? Color.FromArgb(255, 152, 156, 163) : Color.FromArgb(255, 95, 99, 104);
-    }
-
-    private static bool SystemUsesDark()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return Convert.ToInt32(key?.GetValue("AppsUseLightTheme") ?? 1) == 0;
-        }
-        catch { return true; }
     }
 }
