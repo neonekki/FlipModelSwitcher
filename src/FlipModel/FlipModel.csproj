@@ -16,15 +16,31 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FlipModel</AssemblyName>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Company>FlipModel</Company>
     <Product>FlipModel</Product>
     <Description>Per-executable flip model switcher for fullscreen games.</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- No PDBs in the shipped folder; ReadyToRun is not worth the extra bytes. -->
+    <DebugType>none</DebugType>
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+  <!-- One-file build: dotnet publish ... -p:PublishSingleFile=true
+       Windows App SDK requires EnableMsixTooling (embedded resources.pri) and
+       IncludeAllContentForSelfExtract (DLL SxS redirection). Still self-contained. -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <TrimPublishSingleFile>-SingleFile</TrimPublishSingleFile>
   </PropertyGroup>
   <ItemGroup>
     <!-- Only the WinUI stack this app needs. The WindowsAppSDK meta-package also
-         pulls Widgets, AI, ML and Search, which add ~50 MB of unused binaries. -->
+         pulls Widgets, AI, ML and Search, which add ~50 MB of unused binaries.
+         Every component must be the same version; Runtime is not a dependency of
+         the others, so keep it explicit. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.Base" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
@@ -45,8 +61,20 @@
     </ItemGroup>
     <Copy SourceFiles="@(WinUIPublishResources)" DestinationFiles="@(WinUIPublishResources->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
+  <!-- Drop non-English WinAppSDK payload before it is copied to the output. -->
+  <Target Name="ExcludeNonEnUsLocales" AfterTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents">
+    <ItemGroup>
+      <_NonEnUsMui Include="@(None)"
+                   Condition="'%(None.Extension)' == '.mui' and !$([System.String]::Copy('%(None.Link)').StartsWith('en-us\', System.StringComparison.OrdinalIgnoreCase))" />
+      <None Remove="@(_NonEnUsMui)" />
+    </ItemGroup>
+  </Target>
   <!-- Keep the shipped folder English-only and free of debug/AI leftovers. -->
   <Target Name="TrimPublishBloat" AfterTargets="Publish">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\build\trim-publish.ps1&quot; -PublishDir &quot;$(PublishDir).&quot;" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\build\trim-publish.ps1&quot; -PublishDir &quot;$(PublishDir).&quot; $(TrimPublishSingleFile)" />
+  </Target>
+  <!-- Single-file publishing can skip the LICENSE None item; make sure it ships. -->
+  <Target Name="CopyLicenseToPublish" AfterTargets="Publish" Condition="Exists('$(MSBuildProjectDirectory)\..\..\LICENSE')">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\LICENSE" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

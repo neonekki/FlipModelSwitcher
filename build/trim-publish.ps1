@@ -1,5 +1,6 @@
 param(
-    [Parameter(Mandatory = $true)][string]$PublishDir
+    [Parameter(Mandatory = $true)][string]$PublishDir,
+    [switch]$SingleFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,4 +37,15 @@ $optional = @(
 foreach ($pattern in $optional) {
     Get-ChildItem -LiteralPath $root -File -Filter $pattern -ErrorAction SilentlyContinue |
         Remove-Item -Force
+}
+
+# Single-file: resources.pri and the .xbf files are embedded in the exe, so the
+# loose copies next to it are redundant. Keep the exe (and LICENSE).
+if ($SingleFile) {
+    Get-ChildItem -LiteralPath $root -Recurse -File -Filter *.pri | Remove-Item -Force
+    Get-ChildItem -LiteralPath $root -Recurse -File -Filter *.xbf | Remove-Item -Force
+    Get-ChildItem -LiteralPath $root -Recurse -Directory |
+        Sort-Object { $_.FullName.Length } -Descending |
+        Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue) } |
+        Remove-Item -Recurse -Force
 }
