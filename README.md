@@ -1,4 +1,4 @@
-# FlipModel
+# FlipModelSwitcher
 
 <div align="center">
 
@@ -6,9 +6,9 @@
 
 **Per-executable flip model switcher for fullscreen games on Windows.**
 
-[![Latest release](https://img.shields.io/github/v/release/neonekki/flip-model-switcher?style=flat-square)](https://github.com/neonekki/flip-model-switcher/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/neonekki/flip-model-switcher/total?style=flat-square)](https://github.com/neonekki/flip-model-switcher/releases)
-[![License](https://img.shields.io/github/license/neonekki/flip-model-switcher?style=flat-square)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/neonekki/FlipModelSwitcher?style=flat-square)](https://github.com/neonekki/FlipModelSwitcher/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/neonekki/FlipModelSwitcher/total?style=flat-square)](https://github.com/neonekki/FlipModelSwitcher/releases)
+[![License](https://img.shields.io/github/license/neonekki/FlipModelSwitcher?style=flat-square)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](#download)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](#build-from-source)
 
@@ -20,7 +20,7 @@ FlipModel sets the presentation path each game uses — Legacy Flip, Independent
 
 ## Download
 
-Grab **`FlipModel.zip`** from the [latest release](https://github.com/neonekki/flip-model-switcher/releases/latest), extract it, and run `FlipModel.exe`.
+Grab **`FlipModel.zip`** from the [latest release](https://github.com/neonekki/FlipModelSwitcher/releases/latest), extract it, and run `FlipModel.exe`.
 
 It is a single self-contained executable (~67 MB). No .NET, Windows App SDK, or Visual C++ runtime install is required. The first launch unpacks its runtime into `%TEMP%\.net\FlipModel` (about 155 MB) and takes a second longer; later launches reuse it.
 
