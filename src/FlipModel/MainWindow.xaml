@@ -30,7 +30,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center" Margin="9,0,0,0">
                 <TextBlock Text="FlipModel" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <Border Style="{StaticResource Pill}" Padding="6,1" VerticalAlignment="Center">
-                    <TextBlock Text="1.2" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                    <TextBlock Text="1.2.1" FontSize="9" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                 </Border>
             </StackPanel>
 

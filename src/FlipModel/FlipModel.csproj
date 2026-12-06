@@ -16,7 +16,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FlipModel</AssemblyName>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Company>FlipModel</Company>
     <Product>FlipModel</Product>
     <Description>Per-executable flip model switcher for fullscreen games.</Description>
@@ -27,10 +27,12 @@
   </PropertyGroup>
   <!-- One-file build: dotnet publish ... -p:PublishSingleFile=true
        Windows App SDK requires EnableMsixTooling (embedded resources.pri) and
-       IncludeAllContentForSelfExtract (DLL SxS redirection). Still self-contained. -->
+       IncludeAllContentForSelfExtract (DLL SxS redirection). Compression cuts
+       the exe from ~165 MB to ~67 MB for ~0.5 s of extra first-launch work. -->
   <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
     <EnableMsixTooling>true</EnableMsixTooling>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <TrimPublishSingleFile>-SingleFile</TrimPublishSingleFile>
   </PropertyGroup>
   <ItemGroup>

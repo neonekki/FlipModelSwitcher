@@ -156,7 +156,7 @@ public sealed partial class MainWindow : Window
 
         panel.Children.Add(new TextBlock
         {
-            Text = "FlipModel 1.2  ·  WinUI 3  ·  .NET 10  ·  MIT",
+            Text = "FlipModel 1.2.1  ·  WinUI 3  ·  .NET 10  ·  MIT",
             Style = (Style)Application.Current.Resources["SmallText"],
             Margin = new Thickness(0, 4, 0, 0)
         });
