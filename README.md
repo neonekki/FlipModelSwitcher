@@ -47,6 +47,8 @@ The UI runs unelevated. Admin actions go through `FlipModel.exe --elevated-task 
 
 Get the latest `FlipModel.zip` from the [Releases page](https://github.com/neonekki/flip-model-switcher/releases). Extract `FlipModel.exe` and run it — it is a single self-contained executable (~67 MB); no .NET, Windows App SDK, or Visual C++ runtime install is needed on the target machine. The first launch unpacks its runtime into `%TEMP%\.net\FlipModel` (about 155 MB) and takes a second longer; later launches reuse it.
 
+If the **.NET 10 Runtime (x64)** is already installed, `FlipModel-fdd.zip` is a smaller download (~31 MB). Its extracted exe is ~95 MB, and it will not start without that runtime.
+
 ---
 
 ## Build from source
@@ -60,6 +62,12 @@ dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=
 ```
 
 Output is `dist\FlipModel\FlipModel.exe` (one compressed file, ~67 MB) plus `LICENSE`. Copy the exe to any Windows 10/11 x64 machine and run it.
+
+Framework-dependent .NET (smaller download, requires the .NET 10 Runtime on the target machine):
+
+```powershell
+dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained false -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=true -o dist\FlipModel-fdd
+```
 
 Folder build (faster startup, no temp extraction):
 
