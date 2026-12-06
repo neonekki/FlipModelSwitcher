@@ -119,4 +119,4 @@ Settings (`Theme`, window size/position) live in `settings.json` in the same fol
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+GPLv3. See [LICENSE](LICENSE).
