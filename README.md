@@ -1,12 +1,36 @@
 # FlipModel
 
+<div align="center">
+
+<img src="docs/icon.png" width="88" alt="FlipModel icon" />
+
 **Per-executable flip model switcher for fullscreen games on Windows.**
 
-FlipModel sets the presentation path each game uses — Legacy Flip, Independent Flip, or a custom flag value — per executable, and can restore every change afterwards. It is the flip-switcher slice of [Vanta](https://github.com/neonekki/vanta), rebuilt as a focused standalone WinUI 3 app on .NET 10.
+[![Latest release](https://img.shields.io/github/v/release/neonekki/flip-model-switcher?style=flat-square)](https://github.com/neonekki/flip-model-switcher/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/neonekki/flip-model-switcher/total?style=flat-square)](https://github.com/neonekki/flip-model-switcher/releases)
+[![License](https://img.shields.io/github/license/neonekki/flip-model-switcher?style=flat-square)](LICENSE)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](#download)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)](#build-from-source)
 
-[![Release](https://img.shields.io/github/v/release/neonekki/flip-model-switcher?include_prereleases)](https://github.com/neonekki/flip-model-switcher/releases/latest)
+FlipModel sets the presentation path each game uses — Legacy Flip, Independent Flip, or a custom flag value — per executable, and can restore every change afterwards. It is the flip-switcher slice of [Vanta](https://github.com/neonekki/vanta), rebuilt as a focused standalone WinUI 3 app.
 
----
+<a href="docs/screenshots/main.png"><img src="docs/screenshots/main.png" width="900" alt="FlipModel main window with three games selected" /></a>
+
+</div>
+
+## Download
+
+Grab **`FlipModel.zip`** from the [latest release](https://github.com/neonekki/flip-model-switcher/releases/latest), extract it, and run `FlipModel.exe`.
+
+It is a single self-contained executable (~67 MB). No .NET, Windows App SDK, or Visual C++ runtime install is required. The first launch unpacks its runtime into `%TEMP%\.net\FlipModel` (about 155 MB) and takes a second longer; later launches reuse it.
+
+> Windows 10 or 11, x64.
+
+## Quick start
+
+1. Pick a **flip mode** — Independent Flip is the safe default.
+2. Tick the games in the list, or add any `.exe` with **Add .exe**.
+3. Press **Apply**. The change is written per executable and can be reverted with **Restore selected**.
 
 ## What it does
 
@@ -16,11 +40,11 @@ Writes the flip `Flags` value for a game executable under `HKCU\System\GameConfi
 
 | Mode | Value | Behavior |
 |------|-------|----------|
-| Legacy Flip | `0x211` | DWM composition is bypassed |
-| Independent Flip | `0x11` | MPO on: Hardware Composed · MPO off: Hardware |
-| Custom value | `1`–`FFFF` | Any hex value; undocumented bits, verify with PresentMon |
+| **Legacy Flip** | `0x211` | DWM composition is bypassed |
+| **Independent Flip** | `0x11` | MPO on: Hardware Composed · MPO off: Hardware |
+| **Custom value** | `1`–`FFFF` | Any hex value; undocumented bits, verify with PresentMon |
 
-- Scan installed Steam and Epic games, or add any `.exe` by hand
+- Scan installed **Steam** and **Epic** games, or add any `.exe` by hand
 - Search, multi-select, apply, and restore per executable
 - Optional **Disable fullscreen optimizations** and **High DPI override** compatibility-layer flags
 - Registry backup before the first write, plus per-game snapshots for restore
@@ -41,41 +65,38 @@ Writes the flip `Flags` value for a game executable under `HKCU\System\GameConfi
 
 The UI runs unelevated. Admin actions go through `FlipModel.exe --elevated-task <request>` with a standard UAC prompt. Every task streams into the Activity pane and `%LOCALAPPDATA%\FlipModel\logs`.
 
----
+## Screenshots
 
-## Download
+<div align="center">
 
-Get the latest `FlipModel.zip` from the [Releases page](https://github.com/neonekki/flip-model-switcher/releases). Extract `FlipModel.exe` and run it — it is a single self-contained executable (~67 MB); no .NET, Windows App SDK, or Visual C++ runtime install is needed on the target machine. The first launch unpacks its runtime into `%TEMP%\.net\FlipModel` (about 155 MB) and takes a second longer; later launches reuse it.
+| OLED black | Gray white |
+|:---:|:---:|
+| <a href="docs/screenshots/main.png"><img src="docs/screenshots/main.png" width="440" alt="FlipModel in OLED black" /></a> | <a href="docs/screenshots/light.png"><img src="docs/screenshots/light.png" width="440" alt="FlipModel in gray white" /></a> |
 
-If the **.NET 10 Runtime (x64)** is already installed, `FlipModel-fdd.zip` is a smaller download (~31 MB). Its extracted exe is ~95 MB, and it will not start without that runtime.
+| Settings | Activity |
+|:---:|:---:|
+| <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="440" alt="FlipModel settings dialog" /></a> | <a href="docs/screenshots/activity.png"><img src="docs/screenshots/activity.png" width="440" alt="FlipModel activity pane" /></a> |
 
----
+</div>
 
 ## Build from source
 
 Requires the .NET 10 SDK and the Windows 10 SDK (19041).
 
-Single-file exe (what the release ships):
-
 ```powershell
-dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=true -o dist\FlipModel
+dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 `
+  --self-contained true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=true `
+  -o dist\FlipModel
 ```
 
 Output is `dist\FlipModel\FlipModel.exe` (one compressed file, ~67 MB) plus `LICENSE`. Copy the exe to any Windows 10/11 x64 machine and run it.
 
-Framework-dependent .NET (smaller download, requires the .NET 10 Runtime on the target machine):
-
-```powershell
-dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained false -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=true -o dist\FlipModel-fdd
-```
-
 Folder build (faster startup, no temp extraction):
 
 ```powershell
-dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:WindowsAppSDKSelfContained=true -o dist\FlipModel-folder
+dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 `
+  --self-contained true -p:WindowsAppSDKSelfContained=true -o dist\FlipModel-folder
 ```
-
----
 
 ## Data & state
 
@@ -89,16 +110,12 @@ Everything lives in `%LOCALAPPDATA%\FlipModel`:
 
 Settings (`Theme`, window size/position) live in `settings.json` in the same folder. State from Vanta is intentionally not imported.
 
----
-
 ## Caveats
 
 - Flip flags are undocumented; use present-mode tools such as PresentMon to verify the result
 - MPO changes `HKLM` and needs an administrator prompt and a Windows restart
 - FSE and flip changes usually need the game to be relaunched
 - No automated test suite; tested manually on Windows 10/11
-
----
 
 ## License
 

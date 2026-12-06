@@ -22,24 +22,17 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Publish (self-contained)
+      - name: Publish
         run: dotnet publish src/FlipModel/FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=true -o dist/FlipModel
-
-      - name: Publish (framework-dependent .NET)
-        run: dotnet publish src/FlipModel/FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained false -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=true -o dist/FlipModel-fdd
 
       - name: Package
         shell: pwsh
-        run: |
-          Compress-Archive -Path dist/FlipModel/* -DestinationPath FlipModel.zip -Force
-          Compress-Archive -Path dist/FlipModel-fdd/* -DestinationPath FlipModel-fdd.zip -Force
+        run: Compress-Archive -Path dist/FlipModel/* -DestinationPath FlipModel.zip -Force
 
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: FlipModel ${{ inputs.tag || github.ref_name }}
-          files: |
-            FlipModel.zip
-            FlipModel-fdd.zip
+          files: FlipModel.zip
           generate_release_notes: true
