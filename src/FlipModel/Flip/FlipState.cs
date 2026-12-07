@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FlipModel.Flip;
 
@@ -14,6 +15,12 @@ public sealed class FlipEntry
     public string AppliedAt { get; set; } = "";
     public string LayersAdded { get; set; } = "";
     public string LayersRemoved { get; set; } = "";
+    public string HklmLayersAdded { get; set; } = "";
+    public string HklmLayersRemoved { get; set; } = "";
+
+    /// <summary>True when FlipModel has an entry in the all-users compatibility key for this game.</summary>
+    [JsonIgnore]
+    public bool TouchedAllUsers => !string.IsNullOrWhiteSpace(HklmLayersAdded) || !string.IsNullOrWhiteSpace(HklmLayersRemoved);
 }
 
 public sealed class FlipHistoryItem

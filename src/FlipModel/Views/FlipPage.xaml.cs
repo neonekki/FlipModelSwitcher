@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -218,17 +220,23 @@ public sealed partial class FlipPage : UserControl
     private void LoadFlags()
     {
         var flags = FlipEngine.ReadRegistryMap();
-        var layers = FlipEngine.ReadLayerMap();
+        var userLayers = FlipEngine.ReadLayerMap(false);
+        var allLayers = FlipEngine.ReadLayerMap(true);
         foreach (var game in Games)
         {
             var parts = new List<string>();
             if (flags.TryGetValue(game.Path, out var entry) && entry.Flags is int value)
                 parts.Add("0x" + value.ToString("X"));
-            if (layers.TryGetValue(game.Path, out var layer))
-            {
-                if (layer.Contains(FlipEngine.TokenFso, StringComparison.OrdinalIgnoreCase)) parts.Add("FSO");
-                if (layer.Contains(FlipEngine.TokenDpi, StringComparison.OrdinalIgnoreCase)) parts.Add("DPI");
-            }
+
+            var user = userLayers.TryGetValue(game.Path, out var u) ? u : null;
+            var all = allLayers.TryGetValue(game.Path, out var a) ? a : null;
+            var allTokens = FlipEngine.SplitTokens(all);
+            var tokens = FlipEngine.SplitTokens(user).Concat(allTokens).ToList();
+            if (tokens.Contains(FlipEngine.TokenFso, StringComparer.OrdinalIgnoreCase)) parts.Add("FSO");
+            if (tokens.Contains(FlipEngine.TokenDpi, StringComparer.OrdinalIgnoreCase)) parts.Add("DPI");
+            if (allTokens.Contains(FlipEngine.TokenFso, StringComparer.OrdinalIgnoreCase)
+                || allTokens.Contains(FlipEngine.TokenDpi, StringComparer.OrdinalIgnoreCase)) parts.Add("All users");
+
             if (FlipStore.Tracked(game.Path) is not null) parts.Add("Tracked");
             game.Flags = string.Join("  ·  ", parts);
         }
@@ -288,6 +296,7 @@ public sealed partial class FlipPage : UserControl
         ModeChoices.IsEnabled = !_busy;
         FsoCheck.IsEnabled = !_busy;
         DpiCheck.IsEnabled = !_busy;
+        AllUsersCheck.IsEnabled = !_busy;
         GameList.IsEnabled = !_busy;
         BusyRing.IsActive = _busy || _scanning;
     }
@@ -368,15 +377,53 @@ public sealed partial class FlipPage : UserControl
             return;
         }
 
+        var fso = FsoCheck.IsChecked == true;
+        var dpi = DpiCheck.IsChecked == true;
+        var allUsers = AllUsersCheck.IsChecked == true;
+        var elevate = allUsers || selected.Any(p => FlipStore.Tracked(p)?.TouchedAllUsers == true);
+
         _busy = true;
         UpdateSelection();
         SetStatus("Applying " + mode.Name + " to " + selected.Count + " game(s)...", ThemeManager.Accent);
         try
         {
-            var fso = FsoCheck.IsChecked == true;
-            var dpi = DpiCheck.IsChecked == true;
+            if (elevate && !Win32.IsAdmin())
+            {
+                if (!Elevation.IsSupported)
+                {
+                    SetStatus("Start FlipModel from FlipModel.exe to change all-user flags.", ThemeManager.Danger);
+                    return;
+                }
+
+                var def = TaskCatalog.Get(FlipTasks.ApplyAllUsers);
+                if (def is null)
+                {
+                    SetStatus("The all-user apply task is not available.", ThemeManager.Danger);
+                    return;
+                }
+
+                var payload = new Dictionary<string, string>
+                {
+                    ["paths"] = JsonSerializer.Serialize(selected),
+                    ["mode"] = mode.Id,
+                    ["flags"] = flags.ToString(CultureInfo.InvariantCulture),
+                    ["fso"] = fso ? "1" : "0",
+                    ["dpi"] = dpi ? "1" : "0",
+                    ["allUsers"] = allUsers ? "1" : "0"
+                };
+                var ok = await Elevation.RunTaskAsync(def, payload,
+                    line => SetStatus(line, ThemeManager.Muted));
+                FlipStore.Load();
+                LoadFlags();
+                SetStatus(ok
+                        ? "Applied " + mode.Name + " and the all-user compatibility flags. Restart the game."
+                        : "The all-user apply did not complete. Check the activity pane for details.",
+                    ok ? ThemeManager.Success : ThemeManager.Warning);
+                return;
+            }
+
             var result = await Task.Run(() => FlipEngine.ApplyAsync(selected, mode, flags, fso, dpi,
-                line => DispatcherQueue.TryEnqueue(() => SetStatus(line, ThemeManager.Muted))));
+                line => DispatcherQueue.TryEnqueue(() => SetStatus(line, ThemeManager.Muted)), allUsers));
             FlipStore.Save();
             LoadFlags();
             SetStatus(result.Message, result.Failed > 0 ? ThemeManager.Warning : ThemeManager.Success);
@@ -397,11 +444,40 @@ public sealed partial class FlipPage : UserControl
         var selected = Games.Where(g => g.Selected).Select(g => g.Path).ToList();
         if (selected.Count == 0) return;
 
+        var elevate = selected.Any(p => FlipStore.Tracked(p)?.TouchedAllUsers == true);
+
         _busy = true;
         UpdateSelection();
         SetStatus("Restoring " + selected.Count + " game(s)...", ThemeManager.Accent);
         try
         {
+            if (elevate && !Win32.IsAdmin())
+            {
+                if (!Elevation.IsSupported)
+                {
+                    SetStatus("Start FlipModel from FlipModel.exe to restore all-user flags.", ThemeManager.Danger);
+                    return;
+                }
+
+                var def = TaskCatalog.Get(FlipTasks.RevertAllUsers);
+                if (def is null)
+                {
+                    SetStatus("The all-user restore task is not available.", ThemeManager.Danger);
+                    return;
+                }
+
+                var payload = new Dictionary<string, string> { ["paths"] = JsonSerializer.Serialize(selected) };
+                var ok = await Elevation.RunTaskAsync(def, payload,
+                    line => SetStatus(line, ThemeManager.Muted));
+                FlipStore.Load();
+                LoadFlags();
+                SetStatus(ok
+                        ? "Restored. Restart the games for it to take effect."
+                        : "The all-user restore did not complete. Check the activity pane for details.",
+                    ok ? ThemeManager.Success : ThemeManager.Warning);
+                return;
+            }
+
             var result = await Task.Run(() => FlipEngine.Revert(selected,
                 line => DispatcherQueue.TryEnqueue(() => SetStatus(line, ThemeManager.Muted))));
             FlipStore.Save();

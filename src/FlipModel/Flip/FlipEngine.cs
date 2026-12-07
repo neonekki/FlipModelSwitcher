@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using Microsoft.Win32;
 using FlipModel.Core;
 
@@ -16,6 +15,8 @@ public static class FlipEngine
     public const string TokenDpi = "HIGHDPIAWARE";
     private static readonly string[] DpiRivals = { "DPIUNAWARE", "GDIDPISCALING" };
     private static bool _backedUp;
+
+    private static RegistryKey Hive(bool allUsers) => allUsers ? Registry.LocalMachine : Registry.CurrentUser;
 
     public static Dictionary<string, FlipRegEntry> ReadRegistryMap()
     {
@@ -39,12 +40,12 @@ public static class FlipEngine
         return map;
     }
 
-    public static Dictionary<string, string> ReadLayerMap()
+    public static Dictionary<string, string> ReadLayerMap(bool allUsers = false)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(LayersSub, false);
+            using var key = Hive(allUsers).OpenSubKey(LayersSub, false);
             if (key is null) return map;
             foreach (var name in key.GetValueNames())
             {
@@ -56,11 +57,11 @@ public static class FlipEngine
         return map;
     }
 
-    public static string? GetLayerValue(string exe)
+    public static string? GetLayerValue(string exe, bool allUsers = false)
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(LayersSub, false);
+            using var key = Hive(allUsers).OpenSubKey(LayersSub, false);
             return key?.GetValue(exe) as string;
         }
         catch { return null; }
@@ -81,16 +82,53 @@ public static class FlipEngine
         return string.Join(' ', seen);
     }
 
-    private static void SetLayer(string exe, string value)
+    private static List<string> NormalizeTokens(IEnumerable<string> tokens)
     {
-        using var key = Registry.CurrentUser.CreateSubKey(LayersSub, true);
-        key.SetValue(exe, value, RegistryValueKind.String);
+        var list = new List<string>();
+        foreach (var token in tokens)
+        {
+            if (string.IsNullOrWhiteSpace(token)) continue;
+            if (list.Contains(token, StringComparer.OrdinalIgnoreCase)) continue;
+            list.Add(token);
+        }
+        var tilde = list.FindIndex(t => t == "~");
+        if (tilde > 0)
+        {
+            list.RemoveAt(tilde);
+            list.Insert(0, "~");
+        }
+        return list;
     }
 
-    private static void RemoveLayer(string exe)
+    private static void SetLayer(string exe, string value, bool allUsers)
     {
-        using var key = Registry.CurrentUser.OpenSubKey(LayersSub, true);
-        try { key?.DeleteValue(exe, false); } catch { }
+        try
+        {
+            using var key = Hive(allUsers).CreateSubKey(LayersSub, true)
+                ?? throw new UnauthorizedAccessException("Could not open the compatibility flags key.");
+            key.SetValue(exe, value, RegistryValueKind.String);
+        }
+        catch (Exception ex)
+        {
+            throw new UnauthorizedAccessException(allUsers
+                ? "Administrator rights are required to write the all-user compatibility flags. " + ex.Message
+                : "Could not write the compatibility flags: " + ex.Message, ex);
+        }
+    }
+
+    private static void RemoveLayer(string exe, bool allUsers)
+    {
+        try
+        {
+            using var key = Hive(allUsers).OpenSubKey(LayersSub, true);
+            key?.DeleteValue(exe, false);
+        }
+        catch (Exception ex)
+        {
+            throw new UnauthorizedAccessException(allUsers
+                ? "Administrator rights are required to remove the all-user compatibility flags. " + ex.Message
+                : "Could not remove the compatibility flags: " + ex.Message, ex);
+        }
     }
 
     private sealed class LayerChange
@@ -99,13 +137,13 @@ public static class FlipEngine
         public List<string> Removed { get; } = new();
     }
 
-    private static LayerChange AddLayers(string exe, bool fso, bool dpi)
+    private static LayerChange AddLayers(string exe, bool fso, bool dpi, bool allUsers)
     {
         var change = new LayerChange();
-        var old = GetLayerValue(exe) ?? "";
-        var tokens = SplitTokens(old).ToList();
-        if (tokens.Count == 0) tokens.Add("~");
-        if (fso && !tokens.Contains(TokenFso, StringComparer.Ordinal))
+        var old = GetLayerValue(exe, allUsers) ?? "";
+        var tokens = NormalizeTokens(SplitTokens(old));
+        if (!tokens.Contains("~", StringComparer.Ordinal)) tokens.Insert(0, "~");
+        if (fso && !tokens.Contains(TokenFso, StringComparer.OrdinalIgnoreCase))
         {
             tokens.Add(TokenFso);
             change.Added.Add(TokenFso);
@@ -120,36 +158,36 @@ public static class FlipEngine
                     tokens.RemoveAt(i);
                 }
             }
-            if (!tokens.Contains(TokenDpi, StringComparer.Ordinal))
+            if (!tokens.Contains(TokenDpi, StringComparer.OrdinalIgnoreCase))
             {
                 tokens.Add(TokenDpi);
                 change.Added.Add(TokenDpi);
             }
         }
         var value = string.Join(' ', tokens);
-        if (!string.Equals(value, old.Trim(), StringComparison.Ordinal)) SetLayer(exe, value);
+        if (!string.Equals(value, old.Trim(), StringComparison.Ordinal)) SetLayer(exe, value, allUsers);
         return change;
     }
 
-    private static string UndoLayerChange(FlipEntry entry)
+    private static string UndoLayerChange(FlipEntry entry, bool allUsers)
     {
-        var added = SplitTokens(entry.LayersAdded);
-        var removed = SplitTokens(entry.LayersRemoved);
+        var added = SplitTokens(allUsers ? entry.HklmLayersAdded : entry.LayersAdded);
+        var removed = SplitTokens(allUsers ? entry.HklmLayersRemoved : entry.LayersRemoved);
         if (added.Length == 0 && removed.Length == 0) return "";
-        var value = GetLayerValue(entry.ExePath);
+        var value = GetLayerValue(entry.ExePath, allUsers);
         if (value is null) return "compatibility flags were already gone";
-        var tokens = SplitTokens(value)
-            .Where(t => !added.Contains(t, StringComparer.Ordinal))
+        var tokens = NormalizeTokens(SplitTokens(value))
+            .Where(t => !added.Contains(t, StringComparer.OrdinalIgnoreCase))
             .ToList();
         foreach (var t in removed)
-            if (!tokens.Contains(t, StringComparer.Ordinal)) tokens.Add(t);
+            if (!tokens.Contains(t, StringComparer.OrdinalIgnoreCase)) tokens.Add(t);
         var rest = tokens.Where(t => t != "~").ToList();
         if (rest.Count == 0)
         {
-            RemoveLayer(entry.ExePath);
+            RemoveLayer(entry.ExePath, allUsers);
             return "removed compatibility flags";
         }
-        SetLayer(entry.ExePath, string.Join(' ', tokens));
+        SetLayer(entry.ExePath, string.Join(' ', tokens), allUsers);
         return "removed the compatibility flags added by FlipModel";
     }
 
@@ -163,13 +201,15 @@ public static class FlipEngine
             var jobs = new[]
             {
                 (Sub: @"System\GameConfigStore", Reg: @"HKCU\System\GameConfigStore", File: $"GameConfigStore_{stamp}.reg"),
-                (Sub: LayersSub, Reg: @"HKCU\" + LayersSub, File: $"AppCompatLayers_{stamp}.reg")
+                (Sub: LayersSub, Reg: @"HKCU\" + LayersSub, File: $"AppCompatLayers_{stamp}.reg"),
+                (Sub: LayersSub, Reg: @"HKLM\" + LayersSub, File: $"AppCompatLayersAllUsers_{stamp}.reg")
             };
             var saved = new List<string>();
             var tried = 0;
             foreach (var job in jobs)
             {
-                using var key = Registry.CurrentUser.OpenSubKey(job.Sub);
+                var hive = job.Reg.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase) ? Registry.LocalMachine : Registry.CurrentUser;
+                using var key = hive.OpenSubKey(job.Sub);
                 if (key is null) continue;
                 tried++;
                 var path = Path.Combine(Paths.BackupDir, job.File);
@@ -201,10 +241,12 @@ public static class FlipEngine
         catch { }
     }
 
-    public static async Task<FlipApplyResult> ApplyAsync(IEnumerable<string> paths, FlipMode mode, int flags, bool fso, bool dpi, Action<string> log)
+    public static async Task<FlipApplyResult> ApplyAsync(IEnumerable<string> paths, FlipMode mode, int flags, bool fso, bool dpi, Action<string> log, bool allUsers = false)
     {
         var list = paths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (list.Count == 0) return new FlipApplyResult(0, 0, 0, "No valid .exe files selected.");
+        if (allUsers && !Win32.IsAdmin())
+            return new FlipApplyResult(0, 0, list.Count, "All-user compatibility flags need administrator rights.");
         BackupRegistry();
         var applied = 0;
         var skipped = 0;
@@ -292,18 +334,43 @@ public static class FlipEngine
                     tracked.AppliedFlags = flags;
                     tracked.AppliedMode = mode.Name;
 
-                    _ = UndoLayerChange(tracked);
+                    _ = UndoLayerChange(tracked, false);
+                    _ = UndoLayerChange(tracked, true);
                     tracked.LayersAdded = "";
                     tracked.LayersRemoved = "";
-                    if (fso || dpi)
+                    tracked.HklmLayersAdded = "";
+                    tracked.HklmLayersRemoved = "";
+
+                    var change = (fso || dpi) ? AddLayers(exe, fso, dpi, allUsers) : null;
+                    if (change is not null)
                     {
-                        var change = AddLayers(exe, fso, dpi);
-                        tracked.LayersAdded = JoinUnique(tracked.LayersAdded, change.Added);
-                        tracked.LayersRemoved = JoinUnique(tracked.LayersRemoved, change.Removed);
+                        var written = SplitTokens(GetLayerValue(exe, allUsers));
+                        var missing = new List<string>();
+                        if (fso && !written.Contains(TokenFso, StringComparer.OrdinalIgnoreCase)) missing.Add("fullscreen optimizations");
+                        if (dpi && !written.Contains(TokenDpi, StringComparer.OrdinalIgnoreCase)) missing.Add("high DPI application scaling");
+                        if (missing.Count > 0)
+                            throw new InvalidOperationException("The compatibility flags did not stick: " + string.Join(", ", missing) + ".");
+
+                        log("Compatibility flags for " + Path.GetFileName(exe) + (allUsers ? " (all users): " : ": ") + string.Join(' ', written));
+                        if (allUsers)
+                        {
+                            tracked.HklmLayersAdded = JoinUnique("", change.Added);
+                            tracked.HklmLayersRemoved = JoinUnique("", change.Removed);
+                        }
+                        else
+                        {
+                            tracked.LayersAdded = JoinUnique("", change.Added);
+                            tracked.LayersRemoved = JoinUnique("", change.Removed);
+                        }
+
                         var notes = new List<string>();
                         if (fso) notes.Add("fullscreen optimizations off");
                         if (dpi) notes.Add("high DPI = application");
-                        FlipStore.Remember("Compat", exe, string.Join(", ", notes));
+                        if (notes.Count > 0)
+                        {
+                            var scope = allUsers ? " (all users)" : "";
+                            FlipStore.Remember("Compat", exe, string.Join(", ", notes) + scope);
+                        }
                     }
                     applied++;
                 }
@@ -389,8 +456,10 @@ public static class FlipEngine
                             detail = "removed the entry created by FlipModel";
                         }
                     }
-                    var layer = UndoLayerChange(entry);
+                    var layer = UndoLayerChange(entry, false);
                     if (!string.IsNullOrEmpty(layer)) detail += "; " + layer;
+                    var hklm = UndoLayerChange(entry, true);
+                    if (!string.IsNullOrEmpty(hklm)) detail += "; all users: " + hklm;
                     FlipStore.Remove(path);
                     FlipStore.Remember("Reverted", path, detail);
                     log("Reverted " + Path.GetFileName(path) + ": " + detail + ".");

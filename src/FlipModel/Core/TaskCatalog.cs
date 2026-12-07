@@ -12,6 +12,7 @@ public static class TaskCatalog
         if (_ready) return;
         _ready = true;
         Tweaks.SystemTweaks.Register();
+        Flip.FlipTasks.Register();
     }
 
     public static void Register(string id, string label, bool admin, Func<TaskContext, Task> run)

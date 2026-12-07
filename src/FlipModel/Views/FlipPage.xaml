@@ -79,7 +79,14 @@
                             <CheckBox x:Name="FsoCheck" Content="Disable fullscreen optimizations" IsChecked="True"
                                       MinHeight="26"/>
                             <CheckBox x:Name="DpiCheck" Content="High DPI override (Application)" IsChecked="True"
-                                      MinHeight="26"/>
+                                      MinHeight="26"
+                                      ToolTipService.ToolTip="Removes the DPI virtualization so the game scales itself. Relaunch the game after applying."/>
+                            <CheckBox x:Name="AllUsersCheck" Content="Apply compatibility flags for all users"
+                                      MinHeight="26"
+                                      ToolTipService.ToolTip="Writes the fullscreen and DPI flags to HKLM, so every Windows account gets them and they survive sign-outs. Needs an administrator prompt. Games such as FiveM often need this."/>
+                            <TextBlock Text="All users needs an administrator prompt. Flip flags stay per user."
+                                       FontSize="10" TextWrapping="Wrap" Margin="0,-2,0,0"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                             <TextBox x:Name="CustomHexBox" Header="Custom value (hex)" Text="211" MaxLength="4"
                                      FontFamily="{StaticResource MonoFont}" Visibility="Collapsed"/>
                         </StackPanel>

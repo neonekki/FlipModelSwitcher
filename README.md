@@ -46,9 +46,24 @@ Writes the flip `Flags` value for a game executable under `HKCU\System\GameConfi
 
 - Scan installed **Steam** and **Epic** games, or add any `.exe` by hand
 - Search, multi-select, apply, and restore per executable
-- Optional **Disable fullscreen optimizations** and **High DPI override** compatibility-layer flags
+- Optional **Disable fullscreen optimizations** and **High DPI override** compatibility-layer flags, per user or for all users
 - Registry backup before the first write, plus per-game snapshots for restore
 - Evidence notes and experimental warnings on risky modes
+
+### Compatibility flags
+
+Tick **Disable fullscreen optimizations** and/or **High DPI override (Application)** before pressing Apply. FlipModel writes them next to the flip flag and removes the DPI modes that would fight the override (`DPIUNAWARE`, `GDIDPISCALING`).
+
+| Scope | Where it is written | Needs admin |
+|------|---------------------|-------------|
+| Default | `HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers` | No |
+| **Apply compatibility flags for all users** | `HKLM\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers` | Yes, one UAC prompt |
+
+All-user flags apply to every Windows account on the PC and survive sign-outs, which some launchers (FiveM and similar subprocess-based games) need. Restoring a game removes the all-user entry again (another UAC prompt). The flip `Flags` value itself always stays under `HKCU`.
+
+The High DPI override sets the `HIGHDPIAWARE` layer token, the same value the Properties → Compatibility → *Change high DPI settings* dialog stores for **Application** scaling. The game must be restarted for it to apply. A game that already declares per-monitor DPI awareness is unaffected, because it never used Windows scaling in the first place.
+
+Apply the flags to the executable that actually owns the window, not just the launcher. FiveM, for example, runs `FiveM_bXXXX_GTAProcess.exe` from `%LOCALAPPDATA%\FiveM\FiveM.app\data\cache\subprocess`; that file name changes with FiveM updates, so add the current one with **Add .exe**.
 
 ### System row
 
