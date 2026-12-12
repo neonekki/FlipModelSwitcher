@@ -242,6 +242,8 @@
                                 <ProgressRing x:Name="BusyRing" Width="16" Height="16" IsActive="False"/>
                                 <Button x:Name="SelectAllButton" Content="Select all" Style="{StaticResource GhostButton}" Click="SelectAll_Click"/>
                                 <Button x:Name="ClearButton" Content="Clear" Style="{StaticResource GhostButton}" Click="Clear_Click"/>
+                                <Button x:Name="DeleteAllButton" Content="Delete all values" Style="{StaticResource GhostButton}" Click="DeleteAll_Click"
+                                        ToolTipService.ToolTip="Deletes the flip entry and the fullscreen/DPI compatibility flags for the selected games, even if FlipModel has no saved values. Windows and the game recreate the defaults on the next launch."/>
                                 <Button x:Name="RestoreButton" Content="Restore selected" Style="{StaticResource GhostButton}" Click="Restore_Click"/>
                                 <Button x:Name="ApplyButton" Content="Apply" Style="{StaticResource AccentButtonStyle}"
                                         MinWidth="98" Click="Apply_Click"/>

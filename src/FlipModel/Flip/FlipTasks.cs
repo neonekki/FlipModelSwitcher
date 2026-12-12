@@ -12,11 +12,13 @@ public static class FlipTasks
 {
     public const string ApplyAllUsers = "flip_apply_all_users";
     public const string RevertAllUsers = "flip_revert_all_users";
+    public const string DeleteAllUsers = "flip_delete_all_values";
 
     public static void Register()
     {
         TaskCatalog.Register(ApplyAllUsers, "Apply flip flags and all-user compatibility flags", true, RunApply);
         TaskCatalog.Register(RevertAllUsers, "Restore flip flags and all-user compatibility flags", true, RunRevert);
+        TaskCatalog.Register(DeleteAllUsers, "Delete all FlipModel values", true, RunDelete);
     }
 
     private static string? Value(TaskContext ctx, string key)
@@ -52,6 +54,21 @@ public static class FlipTasks
 
         var result = FlipEngine.ApplyAsync(paths, mode, flags, fso, dpi, ctx.Log, allUsers).GetAwaiter().GetResult();
         ctx.Add(new TweakResult("All users", "Flip and compatibility flags", result.Message, result.Failed == 0));
+        return Task.CompletedTask;
+    }
+
+    private static Task RunDelete(TaskContext ctx)
+    {
+        FlipStore.Load();
+        var paths = ReadPaths(ctx);
+        if (paths.Count == 0)
+        {
+            ctx.Add(new TweakResult("All users", "Delete all values", "No executables were passed to the elevated task.", false));
+            return Task.CompletedTask;
+        }
+
+        var result = FlipEngine.DeleteAll(paths, ctx.Log);
+        ctx.Add(new TweakResult("All users", "Delete all values", result.Message, result.Failed == 0));
         return Task.CompletedTask;
     }
 

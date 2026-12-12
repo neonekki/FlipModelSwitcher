@@ -135,19 +135,41 @@ public static class FlipEngine
     {
         public List<string> Added { get; } = new();
         public List<string> Removed { get; } = new();
+        public bool Cleared { get; set; }
     }
 
-    private static LayerChange AddLayers(string exe, bool fso, bool dpi, bool allUsers)
+    private static LayerChange UpdateLayers(string exe, bool fso, bool dpi, bool allUsers)
     {
         var change = new LayerChange();
-        var old = GetLayerValue(exe, allUsers) ?? "";
+        var old = GetLayerValue(exe, allUsers);
         var tokens = NormalizeTokens(SplitTokens(old));
-        if (!tokens.Contains("~", StringComparer.Ordinal)) tokens.Insert(0, "~");
-        if (fso && !tokens.Contains(TokenFso, StringComparer.OrdinalIgnoreCase))
+        var hadValue = old is not null;
+        var touched = false;
+
+        bool Remove(string token)
         {
-            tokens.Add(TokenFso);
-            change.Added.Add(TokenFso);
+            var index = tokens.FindIndex(t => string.Equals(t, token, StringComparison.OrdinalIgnoreCase));
+            if (index < 0) return false;
+            change.Removed.Add(tokens[index]);
+            tokens.RemoveAt(index);
+            return true;
         }
+
+        if (fso)
+        {
+            if (!tokens.Contains(TokenFso, StringComparer.OrdinalIgnoreCase))
+            {
+                tokens.Add(TokenFso);
+                change.Added.Add(TokenFso);
+                touched = true;
+            }
+        }
+        else if (Remove(TokenFso))
+        {
+            change.Cleared = true;
+            touched = true;
+        }
+
         if (dpi)
         {
             for (var i = tokens.Count - 1; i >= 0; i--)
@@ -156,17 +178,42 @@ public static class FlipEngine
                 {
                     change.Removed.Add(tokens[i]);
                     tokens.RemoveAt(i);
+                    touched = true;
                 }
             }
             if (!tokens.Contains(TokenDpi, StringComparer.OrdinalIgnoreCase))
             {
                 tokens.Add(TokenDpi);
                 change.Added.Add(TokenDpi);
+                touched = true;
             }
         }
-        var value = string.Join(' ', tokens);
-        if (!string.Equals(value, old.Trim(), StringComparison.Ordinal)) SetLayer(exe, value, allUsers);
+        else if (Remove(TokenDpi))
+        {
+            change.Cleared = true;
+            touched = true;
+        }
+
+        if (!touched) return change;
+
+        var rest = tokens.Where(t => t != "~").ToList();
+        if (rest.Count == 0)
+        {
+            // Nothing left for this executable, so drop the whole layer value instead of leaving a bare "~".
+            if (hadValue) RemoveLayer(exe, allUsers);
+            return change;
+        }
+
+        var value = "~ " + string.Join(' ', rest);
+        if (!string.Equals(value, old?.Trim(), StringComparison.Ordinal)) SetLayer(exe, value, allUsers);
         return change;
+    }
+
+    private static bool HasFlipLayers(string exe, bool allUsers)
+    {
+        var tokens = SplitTokens(GetLayerValue(exe, allUsers));
+        return tokens.Contains(TokenFso, StringComparer.OrdinalIgnoreCase)
+            || tokens.Contains(TokenDpi, StringComparer.OrdinalIgnoreCase);
     }
 
     private static string UndoLayerChange(FlipEntry entry, bool allUsers)
@@ -272,7 +319,7 @@ public static class FlipEngine
                     var tracked = FlipStore.Tracked(exe);
                     if (registry.TryGetValue(exe, out var current))
                     {
-                        if (tracked is null && current.Flags == flags && !fso && !dpi)
+                        if (tracked is null && current.Flags == flags && !fso && !dpi && !HasFlipLayers(exe, allUsers))
                         {
                             FlipStore.Remember("Skipped", exe, "already set by something else; left alone");
                             log("Skipped " + Path.GetFileName(exe) + ": already set outside FlipModel.");
@@ -341,17 +388,20 @@ public static class FlipEngine
                     tracked.HklmLayersAdded = "";
                     tracked.HklmLayersRemoved = "";
 
-                    var change = (fso || dpi) ? AddLayers(exe, fso, dpi, allUsers) : null;
-                    if (change is not null)
-                    {
-                        var written = SplitTokens(GetLayerValue(exe, allUsers));
-                        var missing = new List<string>();
-                        if (fso && !written.Contains(TokenFso, StringComparer.OrdinalIgnoreCase)) missing.Add("fullscreen optimizations");
-                        if (dpi && !written.Contains(TokenDpi, StringComparer.OrdinalIgnoreCase)) missing.Add("high DPI application scaling");
-                        if (missing.Count > 0)
-                            throw new InvalidOperationException("The compatibility flags did not stick: " + string.Join(", ", missing) + ".");
+                    var change = UpdateLayers(exe, fso, dpi, allUsers);
+                    var written = SplitTokens(GetLayerValue(exe, allUsers));
+                    var missing = new List<string>();
+                    if (fso && !written.Contains(TokenFso, StringComparer.OrdinalIgnoreCase)) missing.Add("fullscreen optimizations");
+                    if (dpi && !written.Contains(TokenDpi, StringComparer.OrdinalIgnoreCase)) missing.Add("high DPI application scaling");
+                    if (!fso && written.Contains(TokenFso, StringComparer.OrdinalIgnoreCase)) missing.Add("fullscreen optimizations (remove)");
+                    if (!dpi && written.Contains(TokenDpi, StringComparer.OrdinalIgnoreCase)) missing.Add("high DPI application scaling (remove)");
+                    if (missing.Count > 0)
+                        throw new InvalidOperationException("The compatibility flags did not stick: " + string.Join(", ", missing) + ".");
 
-                        log("Compatibility flags for " + Path.GetFileName(exe) + (allUsers ? " (all users): " : ": ") + string.Join(' ', written));
+                    if (change.Added.Count > 0 || change.Removed.Count > 0)
+                    {
+                        log("Compatibility flags for " + Path.GetFileName(exe) + (allUsers ? " (all users): " : ": ")
+                            + (written.Length == 0 ? "none" : string.Join(' ', written)));
                         if (allUsers)
                         {
                             tracked.HklmLayersAdded = JoinUnique("", change.Added);
@@ -362,15 +412,16 @@ public static class FlipEngine
                             tracked.LayersAdded = JoinUnique("", change.Added);
                             tracked.LayersRemoved = JoinUnique("", change.Removed);
                         }
+                    }
 
-                        var notes = new List<string>();
-                        if (fso) notes.Add("fullscreen optimizations off");
-                        if (dpi) notes.Add("high DPI = application");
-                        if (notes.Count > 0)
-                        {
-                            var scope = allUsers ? " (all users)" : "";
-                            FlipStore.Remember("Compat", exe, string.Join(", ", notes) + scope);
-                        }
+                    var notes = new List<string>();
+                    if (fso) notes.Add("fullscreen optimizations off");
+                    if (dpi) notes.Add("high DPI = application");
+                    if (change.Cleared) notes.Add("compatibility flags cleared");
+                    if (notes.Count > 0)
+                    {
+                        var scope = allUsers ? " (all users)" : "";
+                        FlipStore.Remember("Compat", exe, string.Join(", ", notes) + scope);
                     }
                     applied++;
                 }
@@ -481,6 +532,71 @@ public static class FlipEngine
         if (failed.Count > 0) message = $"Reverted {ok}. Failed: " + string.Join(", ", failed);
         log(message);
         return new FlipApplyResult(ok, 0, failed.Count, message);
+    }
+
+    /// <summary>
+    /// Deletes every flip and compatibility value for the games, whether or not FlipModel saved them.
+    /// Windows and the game recreate their defaults on the next launch.
+    /// </summary>
+    public static FlipApplyResult DeleteAll(IEnumerable<string> paths, Action<string> log)
+    {
+        var list = paths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (list.Count == 0) return new FlipApplyResult(0, 0, 0, "No valid .exe files selected.");
+        BackupRegistry();
+        var registry = ReadRegistryMap();
+        RegistryKey? root = null;
+        try { root = Registry.CurrentUser.OpenSubKey(ChildrenSub, true); } catch { }
+        var cleared = 0;
+        var failed = new List<string>();
+        try
+        {
+            foreach (var exe in list)
+            {
+                try
+                {
+                    var notes = new List<string>();
+                    if (root is not null && registry.TryGetValue(exe, out var current))
+                    {
+                        root.DeleteSubKeyTree(current.KeyName, false);
+                        notes.Add("flip entry");
+                    }
+                    if (GetLayerValue(exe, false) is not null)
+                    {
+                        RemoveLayer(exe, false);
+                        notes.Add("compatibility flags");
+                    }
+                    if (GetLayerValue(exe, true) is not null)
+                    {
+                        RemoveLayer(exe, true);
+                        notes.Add("all-user compatibility flags");
+                    }
+
+                    var detail = notes.Count == 0
+                        ? "nothing was set"
+                        : "deleted " + string.Join(" and ", notes) + "; Windows recreates the defaults on launch";
+                    FlipStore.Remove(exe);
+                    FlipStore.Remember("Deleted", exe, detail);
+                    log("Deleted values for " + Path.GetFileName(exe) + ": " + detail + ".");
+                    cleared++;
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(Path.GetFileName(exe));
+                    FlipStore.Remember("Error", exe, ex.Message);
+                    log("Failed to delete values for " + Path.GetFileName(exe) + ": " + ex.Message);
+                }
+            }
+        }
+        finally
+        {
+            root?.Close();
+            FlipStore.Save();
+        }
+
+        var message = $"Deleted all values for {cleared} game(s). Windows recreates the defaults when a game starts.";
+        if (failed.Count > 0) message += " Failed: " + string.Join(", ", failed) + ".";
+        log(message);
+        return new FlipApplyResult(cleared, 0, failed.Count, message);
     }
 
     private static List<string> RunningNames(IEnumerable<string> exes)

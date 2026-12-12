@@ -30,7 +30,7 @@ It is a single self-contained executable (~67 MB). No .NET, Windows App SDK, or 
 
 1. Pick a **flip mode** — Independent Flip is the safe default.
 2. Tick the games in the list, or add any `.exe` with **Add .exe**.
-3. Press **Apply**. The change is written per executable and can be reverted with **Restore selected**.
+3. Press **Apply**. The change is written per executable and can be reverted with **Restore selected**, or wiped completely with **Delete all values** so Windows and the game rebuild their defaults on the next launch.
 
 ## What it does
 
@@ -60,6 +60,8 @@ Tick **Disable fullscreen optimizations** and/or **High DPI override (Applicatio
 | **Apply compatibility flags for all users** | `HKLM\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers` | Yes, one UAC prompt |
 
 All-user flags apply to every Windows account on the PC and survive sign-outs, which some launchers (FiveM and similar subprocess-based games) need. Restoring a game removes the all-user entry again (another UAC prompt). The flip `Flags` value itself always stays under `HKCU`.
+
+Untick a box and press **Apply** to remove that flag again; the compatibility-layer token is deleted rather than left in place. **Delete all values** goes further and removes the flip entry and both compatibility layers for the selected games, even when FlipModel has no saved values, so Windows and the game recreate the defaults on the next launch.
 
 The High DPI override sets the `HIGHDPIAWARE` layer token, the same value the Properties → Compatibility → *Change high DPI settings* dialog stores for **Application** scaling. The game must be restarted for it to apply. A game that already declares per-monitor DPI awareness is unaffected, because it never used Windows scaling in the first place.
 

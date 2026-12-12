@@ -289,6 +289,7 @@ public sealed partial class FlipPage : UserControl
 
         ApplyButton.IsEnabled = selected > 0 && !_busy && !_scanning;
         RestoreButton.IsEnabled = selected > 0 && !_busy && !_scanning;
+        DeleteAllButton.IsEnabled = selected > 0 && !_busy && !_scanning;
         SelectAllButton.IsEnabled = VisibleGames.Count > 0 && !_busy && !_scanning;
         ClearButton.IsEnabled = selected > 0 && !_busy && !_scanning;
         RefreshButton.IsEnabled = !_busy && !_scanning;
@@ -431,6 +432,76 @@ public sealed partial class FlipPage : UserControl
         catch (Exception ex)
         {
             SetStatus("Apply failed: " + ex.Message, ThemeManager.Danger);
+        }
+        finally
+        {
+            _busy = false;
+            UpdateSelection();
+        }
+    }
+
+    private async void DeleteAll_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = Games.Where(g => g.Selected).Select(g => g.Path).ToList();
+        if (selected.Count == 0) return;
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Delete all values?",
+            Content = "This deletes the flip entry and the fullscreen/DPI compatibility flags for "
+                + selected.Count + " game(s), whether or not FlipModel saved them. Windows and the game recreate the defaults on the next launch. Restore selected cannot bring these back.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var needsAdmin = selected.Any(p =>
+            FlipStore.Tracked(p)?.TouchedAllUsers == true ||
+            FlipEngine.GetLayerValue(p, true) is not null);
+
+        _busy = true;
+        UpdateSelection();
+        SetStatus("Deleting all values for " + selected.Count + " game(s)...", ThemeManager.Accent);
+        try
+        {
+            if (needsAdmin && !Win32.IsAdmin())
+            {
+                if (!Elevation.IsSupported)
+                {
+                    SetStatus("Start FlipModel from FlipModel.exe to delete all-user flags.", ThemeManager.Danger);
+                    return;
+                }
+
+                var def = TaskCatalog.Get(FlipTasks.DeleteAllUsers);
+                if (def is null)
+                {
+                    SetStatus("The delete task is not available.", ThemeManager.Danger);
+                    return;
+                }
+
+                var payload = new Dictionary<string, string> { ["paths"] = JsonSerializer.Serialize(selected) };
+                var ok = await Elevation.RunTaskAsync(def, payload,
+                    line => SetStatus(line, ThemeManager.Muted));
+                FlipStore.Load();
+                LoadFlags();
+                SetStatus(ok
+                        ? "Deleted the values. Windows recreates the defaults when a game starts."
+                        : "The delete did not complete. Check the activity pane for details.",
+                    ok ? ThemeManager.Success : ThemeManager.Warning);
+                return;
+            }
+
+            var result = await Task.Run(() => FlipEngine.DeleteAll(selected,
+                line => DispatcherQueue.TryEnqueue(() => SetStatus(line, ThemeManager.Muted))));
+            FlipStore.Save();
+            LoadFlags();
+            SetStatus(result.Message, result.Failed > 0 ? ThemeManager.Warning : ThemeManager.Success);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Delete failed: " + ex.Message, ThemeManager.Danger);
         }
         finally
         {
