@@ -38,21 +38,45 @@ It is a single self-contained executable (~67 MB). No .NET, Windows App SDK, or 
 
 Writes the flip `Flags` value for a game executable under `HKCU\System\GameConfigStore\Children`.
 
+> **Does not work for DirectX 12 games.** DirectX 12 always presents through the flip model and ignores this flag. Run the game in DirectX 11 for the mode to apply. FlipModel marks games it detects as DirectX 12 with a **DX12** badge (the exe imports `d3d12.dll`, the folder ships the DirectX 12 Agility SDK, or the running game has `d3d12.dll` loaded) and asks before applying to them.
+
+#### Games Windows never registered
+
+Windows only creates a GameConfigStore entry for some games, and without one there is nowhere for the flip flag to live. FlipModel marks those games with a warning icon. Apply then creates the entry exactly the way Windows does:
+
+| Value | Written as |
+|---|---|
+| Key name | lowercase GUID without braces |
+| `MatchedExeFullPath`, `Flags` | the executable and the chosen mode |
+| `Type` | `1` |
+| `Revision` | copied from an entry Windows wrote |
+| `Parent` | the lowercase file name, DPAPI-encrypted for the current user |
+| `GameDVR_GameGUID` | a new GUID |
+| `LastAccessed` | the current time (FILETIME) |
+| `Parents\<SHA-1 of the lowercase file name>` | `Children` lists the new entry |
+
+Entries that exist but miss some of these values (for example ones made by FlipModel 1.5 or older) are completed on the next Apply. Restore deletes an entry FlipModel created, along with its `Parents` link.
+
 | Mode | Value | Behavior |
 |------|-------|----------|
 | **Legacy Flip** | `0x211` | DWM composition is bypassed |
 | **Independent Flip** | `0x11` | MPO on: Hardware Composed · MPO off: Hardware |
 | **Custom value** | `1`–`FFFF` | Any hex value; undocumented bits, verify with PresentMon |
 
-- Scan installed **Steam** and **Epic** games, or add any `.exe` by hand
-- Search, multi-select, apply, and restore per executable
+- Scan installed **Steam**, **Epic**, **GOG** and **Ubisoft Connect** games, plus every executable Windows itself registered in GameConfigStore, or add any `.exe` by hand (added executables are remembered)
+- One entry per game: FlipModel picks the executable that owns the game window (the one Windows registered, an Unreal `-Shipping.exe`, or the best name and size match) and hides bundled tools, launchers and crash reporters
+- Search, filter to changed games, multi-select, apply, and restore per executable
+- Shows each game's current mode, a **Running** badge, and a warning when Windows has not registered the executable yet (launch the game once, then apply)
+- Writes every duplicate GameConfigStore entry Windows keeps for one executable
+- Right-click a game to open its folder, copy its path, or see its change history
+- **PresentMon guide** next to the mode list explains each present mode
 - Optional **Disable fullscreen optimizations** and **High DPI override** compatibility-layer flags, per user or for all users
 - Registry backup before the first write, plus per-game snapshots for restore
 - Evidence notes and experimental warnings on risky modes
 
 ### Compatibility flags
 
-Tick **Disable fullscreen optimizations** and/or **High DPI override (Application)** before pressing Apply. FlipModel writes them next to the flip flag and removes the DPI modes that would fight the override (`DPIUNAWARE`, `GDIDPISCALING`).
+Choosing a mode sets **Disable fullscreen optimizations** to match it: on for Legacy Flip, off for Independent Flip, which needs fullscreen optimizations. Tick **Disable fullscreen optimizations** and/or **High DPI override (Application)** before pressing Apply. FlipModel writes them next to the flip flag and removes the DPI modes that would fight the override (`DPIUNAWARE`, `GDIDPISCALING`).
 
 | Scope | Where it is written | Needs admin |
 |------|---------------------|-------------|
@@ -80,7 +104,11 @@ Apply the flags to the executable that actually owns the window, not just the la
 
 ### Elevation and activity
 
-The UI runs unelevated. Admin actions go through `FlipModel.exe --elevated-task <request>` with a standard UAC prompt. Every task streams into the Activity pane and `%LOCALAPPDATA%\FlipModel\logs`.
+The UI runs unelevated. Admin actions go through `FlipModel.exe --elevated-task <request>` with a standard UAC prompt. The elevated process writes to the signed-in user's registry hive and data folder, so it also works when a standard account elevates with an administrator's password. Every flip action and task streams into the Activity pane and `%LOCALAPPDATA%\FlipModel\logs\session.log`; **History** in the Activity pane lists every change FlipModel has made.
+
+Keyboard: `Ctrl+F` focuses search, `F5` rescans.
+
+The animated background pauses whenever FlipModel loses focus, and can be turned off in Settings.
 
 ## Screenshots
 
@@ -119,13 +147,16 @@ dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=
 
 Everything lives in `%LOCALAPPDATA%\FlipModel`:
 
-- `state.json` / `state.bak.json` — tracked games and history
+- `state.json` / `state.bak.json` — tracked games and history (a corrupt `state.json` falls back to the backup)
 - `backups\` — `.reg` exports taken before the first flip change
 - `snapshots\` — saved FSE values for restore
 - `logs\` — session and crash logs
-- `icons\` — cached game icons
+- `icons\` — cached game icons (icons of games no longer listed are deleted after each scan)
+- `dx12-cache-v2.json` — DirectX 12 detection results, keyed by file size and date
 
-Settings (`Theme`, window size/position) live in `settings.json` in the same folder. State from Vanta is intentionally not imported.
+Logs rotate at 1 MB (`session.log` plus one `session.old.log`), only the last three registry backup runs are kept, and leftover admin-task files in `%TEMP%\FlipModel` are removed at startup.
+
+Settings (theme, background animation, added executables, window size) live in `settings.json` in the same folder. State from Vanta is intentionally not imported.
 
 ## Caveats
 

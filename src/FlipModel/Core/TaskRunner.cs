@@ -1,11 +1,8 @@
-using System.IO;
-
 namespace FlipModel.Core;
 
 public sealed class TaskRunner
 {
     private readonly object _gate = new();
-    public event Action<string>? Output;
     public event Action<bool>? RunningChanged;
     public event Action<string, bool>? Completed;
 
@@ -65,16 +62,5 @@ public sealed class TaskRunner
     private Task<bool> RunElevatedAsync(TaskDefinition def, Dictionary<string, string> payload, CancellationToken ct)
         => Elevation.RunTaskAsync(def, payload, Emit, ct);
 
-    private void Emit(string line)
-    {
-        var clean = line.Replace("\r", "").TrimEnd();
-        if (clean.Length == 0) return;
-        Ui.Post(() => Output?.Invoke(clean));
-        try
-        {
-            Directory.CreateDirectory(Paths.LogDir);
-            File.AppendAllText(Path.Combine(Paths.LogDir, "session.log"), DateTime.Now.ToString("HH:mm:ss") + "  " + clean + Environment.NewLine);
-        }
-        catch { }
-    }
+    private static void Emit(string line) => AppLog.Write(line);
 }

@@ -36,6 +36,7 @@ public partial class App : Application
         }
 
         Paths.Ensure();
+        Paths.CleanTemp();
         SettingsStore.Load();
         Flip.FlipStore.Load();
         TaskCatalog.EnsureReady();

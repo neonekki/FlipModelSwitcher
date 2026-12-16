@@ -68,6 +68,18 @@ public static class IconCache
         catch { return null; }
     }
 
+    /// <summary>Deletes cached icons no listed game uses, such as icons of updated or uninstalled games.</summary>
+    public static void Prune(IEnumerable<string?> keep)
+    {
+        try
+        {
+            var used = keep.OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in Directory.GetFiles(Path.Combine(Paths.DataDir, "icons")))
+                if (!used.Contains(file)) { try { File.Delete(file); } catch { } }
+        }
+        catch { }
+    }
+
     public static async Task<ImageSource?> LoadAsync(string? path)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;

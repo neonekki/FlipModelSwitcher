@@ -37,6 +37,20 @@ public sealed class SpiderWebBackground : Canvas
     private double _threshold = 180;
     private bool _dark = true;
     private bool _buildQueued;
+    private bool _animate = true;
+
+    /// <summary>Runs or freezes the drift. Frozen, the web stays drawn and costs no frames.
+    /// Also off when Windows "Animation effects" is disabled.</summary>
+    public bool Animate
+    {
+        get => _animate;
+        set
+        {
+            _animate = value && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+            if (_animate && IsLoaded) { _lastFrame = DateTime.UtcNow; _timer.Start(); }
+            else _timer.Stop();
+        }
+    }
 
     private SolidColorBrush _lineBrush = new(Colors.White);
     private SolidColorBrush _dotBrush = new(Colors.White);
@@ -49,11 +63,7 @@ public sealed class SpiderWebBackground : Canvas
         Background = new SolidColorBrush(Colors.Black);
 
         _timer.Tick += (_, _) => Tick();
-        Loaded += (_, _) =>
-        {
-            _lastFrame = DateTime.UtcNow;
-            _timer.Start();
-        };
+        Loaded += (_, _) => Animate = _animate;
         Unloaded += (_, _) => _timer.Stop();
         SizeChanged += (_, _) => QueueBuild();
     }
@@ -90,6 +100,8 @@ public sealed class SpiderWebBackground : Canvas
         {
             _buildQueued = false;
             Build();
+            // Draw the threads once so a frozen background is not just dots.
+            if (!_timer.IsEnabled) { _lastFrame = DateTime.UtcNow; Tick(); }
         });
     }
 

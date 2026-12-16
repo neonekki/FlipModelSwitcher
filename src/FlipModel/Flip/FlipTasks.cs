@@ -38,7 +38,6 @@ public static class FlipTasks
 
     private static Task RunApply(TaskContext ctx)
     {
-        FlipStore.Load();
         var paths = ReadPaths(ctx);
         if (paths.Count == 0)
         {
@@ -52,14 +51,13 @@ public static class FlipTasks
         var dpi = Value(ctx, "dpi") == "1";
         var allUsers = Value(ctx, "allUsers") == "1";
 
-        var result = FlipEngine.ApplyAsync(paths, mode, flags, fso, dpi, ctx.Log, allUsers).GetAwaiter().GetResult();
+        var result = FlipEngine.Apply(paths, mode, flags, fso, dpi, ctx.Log, allUsers);
         ctx.Add(new TweakResult("All users", "Flip and compatibility flags", result.Message, result.Failed == 0));
         return Task.CompletedTask;
     }
 
     private static Task RunDelete(TaskContext ctx)
     {
-        FlipStore.Load();
         var paths = ReadPaths(ctx);
         if (paths.Count == 0)
         {
@@ -74,7 +72,6 @@ public static class FlipTasks
 
     private static Task RunRevert(TaskContext ctx)
     {
-        FlipStore.Load();
         var paths = ReadPaths(ctx);
         if (paths.Count == 0)
         {

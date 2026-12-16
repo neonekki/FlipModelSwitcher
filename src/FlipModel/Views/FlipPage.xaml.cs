@@ -1,12 +1,15 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using FlipModel.Core;
 using FlipModel.Flip;
@@ -16,7 +19,6 @@ namespace FlipModel.Views;
 
 public sealed partial class FlipPage : UserControl
 {
-    private readonly HashSet<string> _added = new(StringComparer.OrdinalIgnoreCase);
     private bool _scanning;
     private bool _busy;
     private bool _loaded;
@@ -31,6 +33,7 @@ public sealed partial class FlipPage : UserControl
     {
         InitializeComponent();
         DataContext = this;
+        BuildGuide();
         Loaded += async (_, _) =>
         {
             if (_loaded) return;
@@ -43,8 +46,7 @@ public sealed partial class FlipPage : UserControl
 
     private void SelectInitialMode()
     {
-        var index = Modes.FindIndex(m => m.Id == "indep");
-        if (index < 0) index = 0;
+        var index = Math.Max(0, Modes.FindIndex(m => m.Id == "indep"));
         ModeChoices.SelectedIndex = index;
         UpdateModeDetails(Modes[index]);
     }
@@ -56,22 +58,48 @@ public sealed partial class FlipPage : UserControl
         ToolTipService.SetToolTip(StatusText, text);
     }
 
+    /// <summary>Shows a progress line in the footer and records it in the Activity pane and session log.</summary>
+    private void Report(string line)
+    {
+        AppLog.Write(line);
+        Ui.Post(() => SetStatus(line, ThemeManager.Muted));
+    }
+
     private void UpdateModeDetails(FlipMode? mode = null)
     {
-        mode ??= ModeChoices.SelectedItem as FlipMode
-                 ?? (ModeChoices.SelectedIndex >= 0 && ModeChoices.SelectedIndex < Modes.Count ? Modes[ModeChoices.SelectedIndex] : null);
+        mode ??= ModeChoices.SelectedItem as FlipMode;
         if (mode is null) return;
         DetailName.Text = mode.Name;
         DetailHex.Text = string.IsNullOrEmpty(mode.Hex) ? "hex" : mode.Hex;
         DetailAbout.Text = mode.About;
+        DetailEvidence.Text = mode.Evidence;
         RiskText.Text = mode.Risky ? "Unverified. " + mode.Note + "." : "";
         RiskNote.Visibility = mode.Risky ? Visibility.Visible : Visibility.Collapsed;
         CustomHexBox.Visibility = mode.Id == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        // Independent Flip is reached through fullscreen optimizations, so disabling them would defeat it.
+        FsoCheck.IsChecked = mode.Fso;
+        ValidateCustom();
     }
 
-    private void Mode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void Mode_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateModeDetails();
+
+    private void CustomHex_TextChanged(object sender, TextChangedEventArgs e) => ValidateCustom();
+
+    private bool ValidateCustom()
     {
-        UpdateModeDetails();
+        var ok = ModeChoices.SelectedItem is not FlipMode { Id: "custom" } || FlipModes.TryParseCustom(CustomHexBox.Text, out _);
+        CustomHexBox.Description = ok ? "" : "Enter a hex value from 1 to FFFF.";
+        UpdateSelection();
+        return ok;
+    }
+
+    private void BuildGuide()
+    {
+        foreach (var (name, about) in FlipModes.Guide)
+        {
+            GuidePanel.Children.Add(new TextBlock { Text = name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
+            GuidePanel.Children.Add(new TextBlock { Text = about, FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = ThemeManager.Muted });
+        }
     }
 
     // ---------------------------------------------------------------- MPO
@@ -101,9 +129,7 @@ public sealed partial class FlipPage : UserControl
     {
         if (_mpoUpdating) return;
         var enable = MpoToggle.IsOn;
-        MpoStatusText.Text = enable
-            ? "On · waiting for approval..."
-            : "Off · waiting for approval...";
+        MpoStatusText.Text = enable ? "On · waiting for approval..." : "Off · waiting for approval...";
         TaskRequested?.Invoke(this, new TaskRequestEventArgs(enable ? "mpo_on" : "mpo_off"));
     }
 
@@ -114,22 +140,23 @@ public sealed partial class FlipPage : UserControl
         var applied = SystemTweaks.FseApplied();
         var saved = SystemTweaks.FseHasSnapshot();
         FseRestoreButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
-        if (applied)
-        {
-            FseStatusText.Text = "Set · relaunch game";
-            FseStatusText.Foreground = ThemeManager.Success;
-        }
-        else
-        {
-            FseStatusText.Text = saved ? "Changed" : "Not set.";
-            FseStatusText.Foreground = ThemeManager.Muted;
-        }
+        FseStatusText.Text = applied ? "Set · relaunch game" : saved ? "Changed" : "Not set";
+        FseStatusText.Foreground = applied ? ThemeManager.Success : ThemeManager.Muted;
     }
 
     public void RefreshSystemState()
     {
         RefreshMpoState();
         RefreshFseState();
+    }
+
+    /// <summary>Re-reads registry state and running games, for example when the window regains focus.</summary>
+    public void RefreshState()
+    {
+        if (!_loaded || _busy || _scanning) return;
+        RefreshSystemState();
+        LoadFlags();
+        if (ChangedOnly.IsChecked == true) RefreshVisible();
     }
 
     private void SetFse_Click(object sender, RoutedEventArgs e)
@@ -156,13 +183,12 @@ public sealed partial class FlipPage : UserControl
         SetStatus("Scanning installed games...", ThemeManager.Muted);
 
         var keep = Games.Where(g => g.Selected).Select(g => g.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var added = _added.Where(File.Exists).ToList();
+        var added = SettingsStore.Current.AddedExes.ToList();
 
         try
         {
             var vms = await Task.Run(() => BuildGames(added));
             Games.Clear();
-            VisibleGames.Clear();
             foreach (var vm in vms)
             {
                 vm.Selected = keep.Contains(vm.Path);
@@ -172,17 +198,19 @@ public sealed partial class FlipPage : UserControl
 
             LoadFlags();
             RefreshVisible();
-            UpdateSelection();
+            var icons = Games.Select(g => g.IconPath).ToList();
+            _ = Task.Run(() => IconCache.Prune(icons));
             SetStatus(Games.Count == 0
                 ? "No installed games were found. Add an executable by hand."
                 : Games.Count + " game(s) found. Select the ones to change, then Apply.",
                 Games.Count == 0 ? ThemeManager.Warning : ThemeManager.Muted);
 
-            await Task.WhenAll(Games.Select(async game =>
+            await Task.WhenAll(Games.ToList().Select(async game =>
             {
                 var image = await IconCache.LoadAsync(game.IconPath);
                 if (image is not null) game.Icon = image;
             }));
+            _ = DetectDx12Async(Games.ToList());
         }
         catch (Exception ex)
         {
@@ -195,20 +223,25 @@ public sealed partial class FlipPage : UserControl
         }
     }
 
+    /// <summary>Marks games that can render with DirectX 12. Runs after the list shows; results are cached.</summary>
+    private static async Task DetectDx12Async(List<GameVm> games)
+    {
+        foreach (var game in games)
+        {
+            var path = game.Path;
+            game.Dx12 = await Task.Run(() => Dx12Detector.Uses(path));
+        }
+        await Task.Run(Dx12Detector.Save);
+    }
+
     private static List<GameVm> BuildGames(List<string> added)
     {
         var merged = new Dictionary<string, GameInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var game in GameScanner.GetInstalledGames()) merged.TryAdd(game.Path, game);
         foreach (var path in added)
-        {
-            if (!File.Exists(path) || merged.ContainsKey(path)) continue;
-            merged[path] = new GameInfo(Path.GetFileNameWithoutExtension(path), "Added", path);
-        }
+            if (File.Exists(path)) merged[path] = new GameInfo(GameScanner.FriendlyName(path), "Added", path);
         foreach (var entry in FlipStore.Current.Entries)
-        {
-            if (!File.Exists(entry.ExePath) || merged.ContainsKey(entry.ExePath)) continue;
-            merged[entry.ExePath] = new GameInfo(Path.GetFileNameWithoutExtension(entry.ExePath), "Tracked", entry.ExePath);
-        }
+            if (File.Exists(entry.ExePath)) merged.TryAdd(entry.ExePath, new GameInfo(GameScanner.FriendlyName(entry.ExePath), "Tracked", entry.ExePath));
 
         return merged.Values
             .OrderBy(g => g.Game, StringComparer.OrdinalIgnoreCase)
@@ -222,30 +255,33 @@ public sealed partial class FlipPage : UserControl
         var flags = FlipEngine.ReadRegistryMap();
         var userLayers = FlipEngine.ReadLayerMap(false);
         var allLayers = FlipEngine.ReadLayerMap(true);
+        HashSet<string> running;
+        try { running = Win32.RunningExePaths(); } catch { running = new(); }
+
         foreach (var game in Games)
         {
             var parts = new List<string>();
             if (flags.TryGetValue(game.Path, out var entry) && entry.Flags is int value)
-                parts.Add("0x" + value.ToString("X"));
+                parts.Add(FlipModes.ByFlags(value)?.ShortName ?? "0x" + value.ToString("X"));
 
-            var user = userLayers.TryGetValue(game.Path, out var u) ? u : null;
-            var all = allLayers.TryGetValue(game.Path, out var a) ? a : null;
-            var allTokens = FlipEngine.SplitTokens(all);
-            var tokens = FlipEngine.SplitTokens(user).Concat(allTokens).ToList();
-            if (tokens.Contains(FlipEngine.TokenFso, StringComparer.OrdinalIgnoreCase)) parts.Add("FSO");
+            var allTokens = FlipEngine.SplitTokens(allLayers.GetValueOrDefault(game.Path));
+            var tokens = FlipEngine.SplitTokens(userLayers.GetValueOrDefault(game.Path)).Concat(allTokens).ToList();
+            if (tokens.Contains(FlipEngine.TokenFso, StringComparer.OrdinalIgnoreCase)) parts.Add("FSO off");
             if (tokens.Contains(FlipEngine.TokenDpi, StringComparer.OrdinalIgnoreCase)) parts.Add("DPI");
             if (allTokens.Contains(FlipEngine.TokenFso, StringComparer.OrdinalIgnoreCase)
                 || allTokens.Contains(FlipEngine.TokenDpi, StringComparer.OrdinalIgnoreCase)) parts.Add("All users");
 
-            if (FlipStore.Tracked(game.Path) is not null) parts.Add("Tracked");
+            game.Tracked = FlipStore.Tracked(game.Path) is not null;
             game.Flags = string.Join("  ·  ", parts);
+            game.Running = running.Contains(game.Path);
+            game.Registered = entry is not null;
         }
         UpdateTracked();
     }
 
     private void UpdateTracked()
     {
-        var count = Games.Count(g => FlipStore.Tracked(g.Path) is not null);
+        var count = Games.Count(g => g.Tracked);
         TrackedText.Text = count + " managed";
         TrackedPill.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -255,9 +291,11 @@ public sealed partial class FlipPage : UserControl
     private void RefreshVisible()
     {
         var query = (SearchBox.Text ?? "").Trim();
+        var changedOnly = ChangedOnly.IsChecked == true;
         VisibleGames.Clear();
         foreach (var game in Games)
         {
+            if (changedOnly && !game.Tracked && game.Flags.Length == 0) continue;
             if (query.Length == 0
                 || game.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || game.Path.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -267,33 +305,36 @@ public sealed partial class FlipPage : UserControl
             }
         }
 
-        GameCountText.Text = query.Length == 0
+        GameCountText.Text = VisibleGames.Count == Games.Count
             ? Games.Count + " found"
             : VisibleGames.Count + " of " + Games.Count;
-        EmptyState.Visibility = VisibleGames.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTitle.Text = Games.Count == 0 ? "No games found" : "No matches";
+        EmptyState.Visibility = VisibleGames.Count == 0 && !_scanning ? Visibility.Visible : Visibility.Collapsed;
         UpdateSelection();
     }
 
-    private void Search_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-    {
-        RefreshVisible();
-    }
+    private void Search_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => RefreshVisible();
+
+    private void ChangedOnly_Click(object sender, RoutedEventArgs e) => RefreshVisible();
 
     private void UpdateSelection()
     {
+        if (SelectionText is null) return;
         var selected = Games.Count(g => g.Selected);
         SelectionText.Text = selected == 0
             ? "No games selected"
             : selected + (selected == 1 ? " game selected" : " games selected");
         ApplyButton.Content = selected > 0 ? "Apply to " + selected : "Apply";
 
-        ApplyButton.IsEnabled = selected > 0 && !_busy && !_scanning;
-        RestoreButton.IsEnabled = selected > 0 && !_busy && !_scanning;
-        DeleteAllButton.IsEnabled = selected > 0 && !_busy && !_scanning;
-        SelectAllButton.IsEnabled = VisibleGames.Count > 0 && !_busy && !_scanning;
-        ClearButton.IsEnabled = selected > 0 && !_busy && !_scanning;
-        RefreshButton.IsEnabled = !_busy && !_scanning;
-        AddButton.IsEnabled = !_busy && !_scanning;
+        var idle = !_busy && !_scanning;
+        var customOk = string.IsNullOrEmpty(CustomHexBox.Description as string);
+        ApplyButton.IsEnabled = selected > 0 && idle && customOk;
+        RestoreButton.IsEnabled = selected > 0 && idle;
+        DeleteAllButton.IsEnabled = selected > 0 && idle;
+        SelectAllButton.IsEnabled = VisibleGames.Count > 0 && idle;
+        ClearButton.IsEnabled = selected > 0 && idle;
+        RefreshButton.IsEnabled = idle;
+        AddButton.IsEnabled = idle;
         ModeChoices.IsEnabled = !_busy;
         FsoCheck.IsEnabled = !_busy;
         DpiCheck.IsEnabled = !_busy;
@@ -305,6 +346,11 @@ public sealed partial class FlipPage : UserControl
     private void Game_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(GameVm.Selected)) UpdateSelection();
+    }
+
+    private void GameList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is GameVm game) game.Selected = !game.Selected;
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await ScanAsync();
@@ -328,47 +374,159 @@ public sealed partial class FlipPage : UserControl
         foreach (var file in files)
         {
             var path = file.Path;
-            if (string.IsNullOrWhiteSpace(path) || Games.Any(g => g.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) continue;
-            _added.Add(path);
-            var iconPath = await Task.Run(() => IconCache.PathFor(path));
-            var vm = new GameVm(new GameInfo(Path.GetFileNameWithoutExtension(path), "Added", path))
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            if (Games.FirstOrDefault(g => g.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) is { } existing)
             {
-                Selected = true,
-                IconPath = iconPath
-            };
+                existing.Selected = true;
+                continue;
+            }
+            if (!SettingsStore.Current.AddedExes.Contains(path, StringComparer.OrdinalIgnoreCase))
+                SettingsStore.Current.AddedExes.Add(path);
+            var (name, iconPath) = await Task.Run(() => (GameScanner.FriendlyName(path), IconCache.PathFor(path)));
+            var vm = new GameVm(new GameInfo(name, "Added", path)) { Selected = true, IconPath = iconPath };
             vm.PropertyChanged += Game_PropertyChanged;
             Games.Add(vm);
             vm.Icon = await IconCache.LoadAsync(iconPath);
             added++;
         }
+        SettingsStore.Save();
 
-        if (added > 0)
-        {
-            LoadFlags();
-            RefreshVisible();
-            UpdateSelection();
-            SetStatus(added + " executable(s) added.", ThemeManager.Muted);
-        }
+        LoadFlags();
+        RefreshVisible();
+        if (added > 0) SetStatus(added + " executable(s) added.", ThemeManager.Muted);
+        await DetectDx12Async(Games.Where(g => g.Source == "Added").ToList());
     }
 
     private void SelectAll_Click(object sender, RoutedEventArgs e)
     {
         foreach (var game in VisibleGames) game.Selected = true;
-        UpdateSelection();
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e)
     {
         foreach (var game in Games) game.Selected = false;
-        UpdateSelection();
     }
 
-    // ---------------------------------------------------------------- apply + restore
+    private void FocusSearch_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        SearchBox.Focus(FocusState.Keyboard);
+        args.Handled = true;
+    }
+
+    private async void Rescan_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        if (!_busy) await ScanAsync();
+    }
+
+    // ---------------------------------------------------------------- row menu
+
+    private static GameVm? RowGame(object sender) => (sender as FrameworkElement)?.DataContext as GameVm;
+
+    private void RowMenu_Opening(object sender, object e)
+    {
+        // Flyout items do not reliably inherit the row's DataContext, so hand it over from the target.
+        if (sender is not MenuFlyout { Target.DataContext: GameVm game } menu) return;
+        foreach (var item in menu.Items)
+        {
+            item.DataContext = game;
+            if (item.Tag as string == "remove")
+                item.Visibility = game.Source == "Added" ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void OpenLocation_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowGame(sender) is not { } game || !File.Exists(game.Path)) return;
+        try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + game.Path + "\"") { UseShellExecute = true }); } catch { }
+    }
+
+    private void CopyPath_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowGame(sender) is not { } game) return;
+        var data = new DataPackage();
+        data.SetText(game.Path);
+        Clipboard.SetContent(data);
+        SetStatus("Copied the path of " + game.Name + ".", ThemeManager.Muted);
+    }
+
+    private async void History_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowGame(sender) is { } game) await ShowHistoryAsync(XamlRoot, game.Path, game.Name);
+    }
+
+    private void RemoveFromList_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowGame(sender) is not { Source: "Added" } game) return;
+        SettingsStore.Current.AddedExes.RemoveAll(p => p.Equals(game.Path, StringComparison.OrdinalIgnoreCase));
+        SettingsStore.Save();
+        // A game FlipModel still manages stays listed, so its values can be restored.
+        if (game.Tracked) return;
+        game.PropertyChanged -= Game_PropertyChanged;
+        Games.Remove(game);
+        RefreshVisible();
+        UpdateTracked();
+    }
+
+    /// <summary>Shows FlipModel's change history, for one executable or for all of them.</summary>
+    public static async Task ShowHistoryAsync(XamlRoot root, string? exe = null, string? name = null)
+    {
+        var items = FlipStore.Current.History
+            .Where(h => exe is null || string.Equals(h.ExePath, exe, StringComparison.OrdinalIgnoreCase))
+            .Reverse()
+            .Take(200)
+            .ToList();
+
+        var panel = new StackPanel { Spacing = 10 };
+        if (items.Count == 0)
+            panel.Children.Add(new TextBlock { Text = "No changes recorded yet.", Foreground = ThemeManager.Muted });
+        foreach (var h in items)
+        {
+            var row = new StackPanel { Spacing = 1 };
+            var target = exe is null && h.ExePath.Length > 0 ? "  ·  " + Path.GetFileName(h.ExePath) : "";
+            row.Children.Add(new TextBlock { Text = h.Action + target, FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            row.Children.Add(new TextBlock { Text = h.Detail, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            row.Children.Add(new TextBlock { Text = h.Time, FontSize = 10.5, Foreground = ThemeManager.Muted });
+            panel.Children.Add(row);
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            RequestedTheme = (root.Content as FrameworkElement)?.RequestedTheme ?? ElementTheme.Default,
+            Title = name is null ? "Change history" : "History · " + name,
+            Content = new ScrollViewer { Content = panel, MaxHeight = 460, Padding = new Thickness(0, 0, 12, 0) },
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close
+        };
+        await dialog.ShowAsync();
+    }
+
+    // ---------------------------------------------------------------- apply + restore + delete
+
+    private List<string> SelectedPaths() => Games.Where(g => g.Selected).Select(g => g.Path).ToList();
 
     private async void Apply_Click(object sender, RoutedEventArgs e)
     {
-        var selected = Games.Where(g => g.Selected).Select(g => g.Path).ToList();
+        var selected = SelectedPaths();
         if (selected.Count == 0 || ModeChoices.SelectedItem is not FlipMode mode) return;
+
+        var dx12 = Games.Where(g => g.Selected && g.Dx12).Select(g => g.Name).ToList();
+        if (dx12.Count > 0)
+        {
+            var warn = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                Title = "DirectX 12 detected",
+                Content = string.Join(", ", dx12.Take(6)) + (dx12.Count > 6 ? $" and {dx12.Count - 6} more" : "")
+                    + " can render with DirectX 12. DirectX 12 always presents through the flip model and ignores this flip flag, so the mode will only change if the game runs in DirectX 11 (pick it in the game's graphics settings or launch options). The compatibility flags still apply.",
+                PrimaryButtonText = "Apply anyway",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary
+            };
+            if (await warn.ShowAsync() != ContentDialogResult.Primary) return;
+        }
 
         var flags = mode.Flags ?? 0;
         if (mode.Id == "custom" && !FlipModes.TryParseCustom(CustomHexBox.Text, out flags))
@@ -381,187 +539,101 @@ public sealed partial class FlipPage : UserControl
         var fso = FsoCheck.IsChecked == true;
         var dpi = DpiCheck.IsChecked == true;
         var allUsers = AllUsersCheck.IsChecked == true;
-        var elevate = allUsers || selected.Any(p => FlipStore.Tracked(p)?.TouchedAllUsers == true);
-
-        _busy = true;
-        UpdateSelection();
-        SetStatus("Applying " + mode.Name + " to " + selected.Count + " game(s)...", ThemeManager.Accent);
-        try
+        var payload = new Dictionary<string, string>
         {
-            if (elevate && !Win32.IsAdmin())
-            {
-                if (!Elevation.IsSupported)
-                {
-                    SetStatus("Start FlipModel from FlipModel.exe to change all-user flags.", ThemeManager.Danger);
-                    return;
-                }
+            ["paths"] = JsonSerializer.Serialize(selected),
+            ["mode"] = mode.Id,
+            ["flags"] = flags.ToString(CultureInfo.InvariantCulture),
+            ["fso"] = fso ? "1" : "0",
+            ["dpi"] = dpi ? "1" : "0",
+            ["allUsers"] = allUsers ? "1" : "0"
+        };
+        await RunFlipAsync("Applying " + mode.Name + " to " + selected.Count + " game(s)...",
+            FlipTasks.ApplyAllUsers,
+            allUsers || selected.Any(TouchesAllUsers),
+            payload,
+            log => FlipEngine.Apply(selected, mode, flags, fso, dpi, log, allUsers));
+    }
 
-                var def = TaskCatalog.Get(FlipTasks.ApplyAllUsers);
-                if (def is null)
-                {
-                    SetStatus("The all-user apply task is not available.", ThemeManager.Danger);
-                    return;
-                }
-
-                var payload = new Dictionary<string, string>
-                {
-                    ["paths"] = JsonSerializer.Serialize(selected),
-                    ["mode"] = mode.Id,
-                    ["flags"] = flags.ToString(CultureInfo.InvariantCulture),
-                    ["fso"] = fso ? "1" : "0",
-                    ["dpi"] = dpi ? "1" : "0",
-                    ["allUsers"] = allUsers ? "1" : "0"
-                };
-                var ok = await Elevation.RunTaskAsync(def, payload,
-                    line => SetStatus(line, ThemeManager.Muted));
-                FlipStore.Load();
-                LoadFlags();
-                SetStatus(ok
-                        ? "Applied " + mode.Name + " and the all-user compatibility flags. Restart the game."
-                        : "The all-user apply did not complete. Check the activity pane for details.",
-                    ok ? ThemeManager.Success : ThemeManager.Warning);
-                return;
-            }
-
-            var result = await Task.Run(() => FlipEngine.ApplyAsync(selected, mode, flags, fso, dpi,
-                line => DispatcherQueue.TryEnqueue(() => SetStatus(line, ThemeManager.Muted)), allUsers));
-            FlipStore.Save();
-            LoadFlags();
-            SetStatus(result.Message, result.Failed > 0 ? ThemeManager.Warning : ThemeManager.Success);
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Apply failed: " + ex.Message, ThemeManager.Danger);
-        }
-        finally
-        {
-            _busy = false;
-            UpdateSelection();
-        }
+    private void Restore_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = SelectedPaths();
+        if (selected.Count == 0) return;
+        _ = RunFlipAsync("Restoring " + selected.Count + " game(s)...",
+            FlipTasks.RevertAllUsers,
+            selected.Any(TouchesAllUsers),
+            new() { ["paths"] = JsonSerializer.Serialize(selected) },
+            log => FlipEngine.Revert(selected, log));
     }
 
     private async void DeleteAll_Click(object sender, RoutedEventArgs e)
     {
-        var selected = Games.Where(g => g.Selected).Select(g => g.Path).ToList();
+        var selected = SelectedPaths();
         if (selected.Count == 0) return;
 
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Title = "Delete all values?",
             Content = "This deletes the flip entry and the fullscreen/DPI compatibility flags for "
-                + selected.Count + " game(s), whether or not FlipModel saved them. Windows and the game recreate the defaults on the next launch. Restore selected cannot bring these back.",
+                + selected.Count + " game(s), whether or not FlipModel saved them. Windows and the game recreate the defaults on the next launch. Restore selected cannot bring these back; the registry backup in the data folder can.",
             PrimaryButtonText = "Delete",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
-        var needsAdmin = selected.Any(p =>
-            FlipStore.Tracked(p)?.TouchedAllUsers == true ||
-            FlipEngine.GetLayerValue(p, true) is not null);
+        await RunFlipAsync("Deleting all values for " + selected.Count + " game(s)...",
+            FlipTasks.DeleteAllUsers,
+            selected.Any(p => TouchesAllUsers(p) || FlipEngine.GetLayerValue(p, true) is not null),
+            new() { ["paths"] = JsonSerializer.Serialize(selected) },
+            log => FlipEngine.DeleteAll(selected, log));
+    }
 
+    private static bool TouchesAllUsers(string path) => FlipStore.Tracked(path)?.TouchedAllUsers == true;
+
+    /// <summary>Runs one flip action in-process, or in the elevated child when it touches HKLM.</summary>
+    private async Task RunFlipAsync(string starting, string elevatedTaskId, bool needsAdmin,
+        Dictionary<string, string> payload, Func<Action<string>, FlipApplyResult> local)
+    {
         _busy = true;
         UpdateSelection();
-        SetStatus("Deleting all values for " + selected.Count + " game(s)...", ThemeManager.Accent);
+        SetStatus(starting, ThemeManager.Accent);
+        AppLog.Write(starting);
         try
         {
             if (needsAdmin && !Win32.IsAdmin())
             {
-                if (!Elevation.IsSupported)
+                if (!Elevation.IsSupported || TaskCatalog.Get(elevatedTaskId) is not { } def)
                 {
-                    SetStatus("Start FlipModel from FlipModel.exe to delete all-user flags.", ThemeManager.Danger);
+                    SetStatus("Start FlipModel from FlipModel.exe to change all-user flags.", ThemeManager.Danger);
                     return;
                 }
-
-                var def = TaskCatalog.Get(FlipTasks.DeleteAllUsers);
-                if (def is null)
-                {
-                    SetStatus("The delete task is not available.", ThemeManager.Danger);
-                    return;
-                }
-
-                var payload = new Dictionary<string, string> { ["paths"] = JsonSerializer.Serialize(selected) };
-                var ok = await Elevation.RunTaskAsync(def, payload,
-                    line => SetStatus(line, ThemeManager.Muted));
+                string? last = null;
+                var ok = await Elevation.RunTaskAsync(def, payload, line => { last = line; Report(line); });
                 FlipStore.Load();
                 LoadFlags();
                 SetStatus(ok
-                        ? "Deleted the values. Windows recreates the defaults when a game starts."
-                        : "The delete did not complete. Check the activity pane for details.",
+                        ? last ?? "Done."
+                        : "Did not complete: " + (last ?? "the administrator prompt was declined") + " See Activity for details.",
                     ok ? ThemeManager.Success : ThemeManager.Warning);
                 return;
             }
 
-            var result = await Task.Run(() => FlipEngine.DeleteAll(selected,
-                line => DispatcherQueue.TryEnqueue(() => SetStatus(line, ThemeManager.Muted))));
-            FlipStore.Save();
+            var result = await Task.Run(() => local(Report));
             LoadFlags();
-            SetStatus(result.Message, result.Failed > 0 ? ThemeManager.Warning : ThemeManager.Success);
+            SetStatus(result.Message, result.Failed > 0 ? ThemeManager.Warning : result.Applied > 0 ? ThemeManager.Success : ThemeManager.Muted);
         }
         catch (Exception ex)
         {
-            SetStatus("Delete failed: " + ex.Message, ThemeManager.Danger);
+            SetStatus("Failed: " + ex.Message, ThemeManager.Danger);
+            AppLog.Write("Failed: " + ex.Message);
         }
         finally
         {
             _busy = false;
-            UpdateSelection();
-        }
-    }
-
-    private async void Restore_Click(object sender, RoutedEventArgs e)
-    {
-        var selected = Games.Where(g => g.Selected).Select(g => g.Path).ToList();
-        if (selected.Count == 0) return;
-
-        var elevate = selected.Any(p => FlipStore.Tracked(p)?.TouchedAllUsers == true);
-
-        _busy = true;
-        UpdateSelection();
-        SetStatus("Restoring " + selected.Count + " game(s)...", ThemeManager.Accent);
-        try
-        {
-            if (elevate && !Win32.IsAdmin())
-            {
-                if (!Elevation.IsSupported)
-                {
-                    SetStatus("Start FlipModel from FlipModel.exe to restore all-user flags.", ThemeManager.Danger);
-                    return;
-                }
-
-                var def = TaskCatalog.Get(FlipTasks.RevertAllUsers);
-                if (def is null)
-                {
-                    SetStatus("The all-user restore task is not available.", ThemeManager.Danger);
-                    return;
-                }
-
-                var payload = new Dictionary<string, string> { ["paths"] = JsonSerializer.Serialize(selected) };
-                var ok = await Elevation.RunTaskAsync(def, payload,
-                    line => SetStatus(line, ThemeManager.Muted));
-                FlipStore.Load();
-                LoadFlags();
-                SetStatus(ok
-                        ? "Restored. Restart the games for it to take effect."
-                        : "The all-user restore did not complete. Check the activity pane for details.",
-                    ok ? ThemeManager.Success : ThemeManager.Warning);
-                return;
-            }
-
-            var result = await Task.Run(() => FlipEngine.Revert(selected,
-                line => DispatcherQueue.TryEnqueue(() => SetStatus(line, ThemeManager.Muted))));
-            FlipStore.Save();
-            LoadFlags();
-            SetStatus(result.Message, result.Failed > 0 ? ThemeManager.Warning : ThemeManager.Success);
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Restore failed: " + ex.Message, ThemeManager.Danger);
-        }
-        finally
-        {
-            _busy = false;
+            if (ChangedOnly.IsChecked == true) RefreshVisible();
             UpdateSelection();
         }
     }
@@ -570,6 +642,9 @@ public sealed partial class FlipPage : UserControl
 public sealed class GameVm : INotifyPropertyChanged
 {
     private bool _selected;
+    private bool _running;
+    private bool _registered = true;
+    private bool _dx12;
     private string _flags = "";
     private ImageSource? _icon;
 
@@ -584,30 +659,19 @@ public sealed class GameVm : INotifyPropertyChanged
     public string Name { get; }
     public string Source { get; }
     public string? IconPath { get; set; }
+    public bool Tracked { get; set; }
 
     public ImageSource? Icon
     {
         get => _icon;
-        set
-        {
-            if (ReferenceEquals(_icon, value)) return;
-            _icon = value;
-            OnPropertyChanged();
-        }
+        set { if (!ReferenceEquals(_icon, value)) { _icon = value; OnPropertyChanged(); } }
     }
 
     public bool Selected
     {
         get => _selected;
-        set
-        {
-            if (_selected == value) return;
-            _selected = value;
-            OnPropertyChanged();
-        }
+        set { if (_selected != value) { _selected = value; OnPropertyChanged(); } }
     }
-
-    public override string ToString() => Name;
 
     public string Flags
     {
@@ -621,7 +685,32 @@ public sealed class GameVm : INotifyPropertyChanged
         }
     }
 
-    public Visibility FlagsVisibility => string.IsNullOrEmpty(_flags) ? Visibility.Collapsed : Visibility.Visible;
+    public bool Running
+    {
+        get => _running;
+        set { if (_running != value) { _running = value; OnPropertyChanged(nameof(RunningVisibility)); } }
+    }
+
+    /// <summary>False when Windows has no GameConfigStore entry yet; a flag written now may be ignored.</summary>
+    public bool Registered
+    {
+        get => _registered;
+        set { if (_registered != value) { _registered = value; OnPropertyChanged(nameof(UnregisteredVisibility)); } }
+    }
+
+    /// <summary>The game can render with DirectX 12, which ignores the flip flag.</summary>
+    public bool Dx12
+    {
+        get => _dx12;
+        set { if (_dx12 != value) { _dx12 = value; OnPropertyChanged(nameof(Dx12Visibility)); } }
+    }
+
+    public Visibility Dx12Visibility => _dx12 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility FlagsVisibility => _flags.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility RunningVisibility => _running ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility UnregisteredVisibility => _registered ? Visibility.Collapsed : Visibility.Visible;
+
+    public override string ToString() => Name;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

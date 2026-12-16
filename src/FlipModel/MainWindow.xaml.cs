@@ -14,10 +14,20 @@ public sealed partial class MainWindow : Window
     private readonly TaskRunner _runner = new();
     private readonly ObservableCollection<string> _log = new();
 
+    public static string Version
+    {
+        get
+        {
+            var v = typeof(MainWindow).Assembly.GetName().Version;
+            return v is null ? "" : $"{v.Major}.{v.Minor}.{v.Build}";
+        }
+    }
+
     public MainWindow()
     {
         InitializeComponent();
         Title = "FlipModel";
+        VersionText.Text = Version;
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
@@ -29,7 +39,7 @@ public sealed partial class MainWindow : Window
         ActivityLog.ItemsSource = _log;
         FlipView.TaskRequested += (_, e) => RunTask(e.TaskId, e.Payload);
 
-        _runner.Output += AppendLog;
+        AppLog.Line += AppendLog;
         _runner.RunningChanged += running => Ui.Post(() => UpdateRunning(running));
         _runner.Completed += (label, ok) => Ui.Post(() =>
         {
@@ -49,6 +59,13 @@ public sealed partial class MainWindow : Window
             UpdateThemeGlyph();
         };
         Closed += Window_Closed;
+        Activated += (_, e) =>
+        {
+            var active = e.WindowActivationState != WindowActivationState.Deactivated;
+            // The animated background only runs while FlipModel has focus, so it never competes with a game.
+            WebBackground.Animate = active && SettingsStore.Current.AnimatedBackground;
+            if (active) FlipView.RefreshState();
+        };
 
         ThemeManager.Apply(this, settings.Theme);
         UpdateWebTheme();
@@ -77,7 +94,8 @@ public sealed partial class MainWindow : Window
         try
         {
             var path = Path.Combine(Paths.DataDir, "app.ico");
-            File.WriteAllBytes(path, Res.LoadBytes("app.ico"));
+            var bytes = Res.LoadBytes("app.ico");
+            if (!File.Exists(path) || new FileInfo(path).Length != bytes.Length) File.WriteAllBytes(path, bytes);
             AppWindow.SetIcon(path);
         }
         catch { }
@@ -133,6 +151,21 @@ public sealed partial class MainWindow : Window
         };
         panel.Children.Add(themes);
 
+        var animate = new ToggleSwitch
+        {
+            Header = "Animated background",
+            IsOn = SettingsStore.Current.AnimatedBackground,
+            OnContent = "On (pauses when FlipModel is not focused)",
+            OffContent = "Off"
+        };
+        animate.Toggled += (_, _) =>
+        {
+            SettingsStore.Current.AnimatedBackground = animate.IsOn;
+            SettingsStore.Save();
+            WebBackground.Animate = animate.IsOn;
+        };
+        panel.Children.Add(animate);
+
         panel.Children.Add(new TextBlock
         {
             Text = "FlipModel writes every change locally and keeps a snapshot so it can be restored. Task logs live in the data folder.",
@@ -144,8 +177,11 @@ public sealed partial class MainWindow : Window
         dataButton.Click += (_, _) => Win32.OpenFolder(Paths.DataDir);
         var logButton = new Button { Content = "Open logs" };
         logButton.Click += (_, _) => Win32.OpenFolder(Paths.LogDir);
+        var backupButton = new Button { Content = "Open registry backups" };
+        backupButton.Click += (_, _) => Win32.OpenFolder(Paths.BackupDir);
         folders.Children.Add(dataButton);
         folders.Children.Add(logButton);
+        folders.Children.Add(backupButton);
         panel.Children.Add(folders);
 
         panel.Children.Add(new TextBlock
@@ -156,7 +192,7 @@ public sealed partial class MainWindow : Window
 
         panel.Children.Add(new TextBlock
         {
-            Text = "FlipModel 1.5.0  ·  WinUI 3  ·  .NET 10  ·  GPLv3",
+            Text = "FlipModel " + Version + "  ·  WinUI 3  ·  .NET 10  ·  GPLv3",
             Style = (Style)Application.Current.Resources["SmallText"],
             Margin = new Thickness(0, 4, 0, 0)
         });
@@ -217,6 +253,8 @@ public sealed partial class MainWindow : Window
 
     private void OpenLogFolder_Click(object sender, RoutedEventArgs e) => Win32.OpenFolder(Paths.LogDir);
 
+    private async void History_Click(object sender, RoutedEventArgs e) => await FlipPage.ShowHistoryAsync(Root.XamlRoot);
+
     private void RunTask(string id, Dictionary<string, string> payload)
     {
         if (_runner.IsRunning)
@@ -248,7 +286,8 @@ public sealed partial class MainWindow : Window
             if (size.Width > 0) settings.WindowWidth = size.Width / scale;
             if (size.Height > 0) settings.WindowHeight = size.Height / scale;
         }
+        // No FlipStore.Save here: every action saves as it goes, and a save now could overwrite
+        // state written by the elevated child or another FlipModel window.
         SettingsStore.Save();
-        Flip.FlipStore.Save();
     }
 }

@@ -27,7 +27,15 @@ public sealed class SnapshotEntry
 
 public static class RegistryUtil
 {
-    public static RegistryKey Root(string hive) => hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase) ? Registry.LocalMachine : Registry.CurrentUser;
+    /// <summary>The signed-in user's hive. The elevated child points this at HKEY_USERS\&lt;sid&gt;, because its own
+    /// HKCU belongs to whichever account approved the UAC prompt.</summary>
+    public static RegistryKey CurrentUser { get; set; } = Registry.CurrentUser;
+
+    /// <summary>False when <see cref="CurrentUser"/> belongs to another account than this process, so
+    /// per-user encryption (DPAPI) would produce data that account cannot read.</summary>
+    public static bool CurrentUserIsCaller { get; set; } = true;
+
+    public static RegistryKey Root(string hive) => hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase) ? Registry.LocalMachine : CurrentUser;
 
     public static RegState Read(RegValue v) => Read(v.Hive, v.Path, v.Name);
 

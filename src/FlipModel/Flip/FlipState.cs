@@ -49,7 +49,8 @@ public static class FlipStore
     {
         lock (Gate)
         {
-            Current = Read(PathsState()) ?? new FlipState();
+            // A torn or corrupt state.json must not lose the restore data, so fall back to the last good copy.
+            Current = Read(PathsState()) ?? Read(FlipModel.Core.Paths.StateBak) ?? new FlipState();
         }
     }
 

@@ -9,6 +9,9 @@ public sealed class AppSettings
     public double WindowWidth { get; set; } = 1180;
     public double WindowHeight { get; set; } = 820;
     public bool WindowMaximized { get; set; }
+    public bool AnimatedBackground { get; set; } = true;
+    /// <summary>Executables added by hand, kept across launches.</summary>
+    public List<string> AddedExes { get; set; } = new();
 }
 
 public static class SettingsStore
@@ -25,6 +28,7 @@ public static class SettingsStore
         }
         catch { Current = new(); }
         if (string.IsNullOrWhiteSpace(Current.Theme)) Current.Theme = "system";
+        Current.AddedExes ??= new();
     }
 
     public static void Save()
