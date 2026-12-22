@@ -113,7 +113,7 @@
                                     <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0"
                                               Foreground="{ThemeResource SystemFillColorCautionBrush}"/>
                                     <TextBlock Grid.Column="1" Style="{StaticResource BodyText}"
-                                               Text="Does not work for DirectX 12 games. DirectX 12 always uses the flip model and ignores this flag; run the game in DirectX 11. Games marked DX12 in the list were detected."/>
+                                               Text="Does not work in DirectX 12, which always uses the flip model and ignores this flag. Games marked DX11 / DX12 have both: run them in DirectX 11. For games marked DX12, no DirectX 11 was found."/>
                                 </Grid>
                             </Border>
                             <Border Height="1" Background="{ThemeResource FlipModelStrokeBrush}" Margin="0,6,0,2"/>
@@ -238,8 +238,12 @@
                                                     </Border>
                                                     <Border Style="{StaticResource Pill}" Padding="5,0,5,1"
                                                             Visibility="{Binding Dx12Visibility}"
-                                                            ToolTipService.ToolTip="This game can render with DirectX 12. DirectX 12 ignores the flip flag; run the game in DirectX 11 for the mode to take effect.">
+                                                            ToolTipService.ToolTip="This game uses DirectX 12 and no DirectX 11 was found in it. DirectX 12 ignores the flip flag, so the mode will most likely not take effect.">
                                                         <TextBlock Text="DX12" FontSize="11" Foreground="{ThemeResource FlipModelWarningBrush}"/>
+                                                    </Border>
+                                                    <Border Style="{StaticResource Pill}" Padding="5,0,5,1"
+                                                            Visibility="{Binding Dx11And12Visibility}" ToolTipService.ToolTip="{Binding Dx11And12Tip}">
+                                                        <TextBlock Text="DX11 / DX12" Style="{StaticResource SmallText}"/>
                                                     </Border>
                                                     <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Center"
                                                               Foreground="{ThemeResource FlipModelWarningBrush}" Visibility="{Binding UnregisteredVisibility}"

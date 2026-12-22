@@ -38,7 +38,12 @@ It is a single self-contained executable (~67 MB). No .NET, Windows App SDK, or 
 
 Writes the flip `Flags` value for a game executable under `HKCU\System\GameConfigStore\Children`.
 
-> **Does not work for DirectX 12 games.** DirectX 12 always presents through the flip model and ignores this flag. Run the game in DirectX 11 for the mode to apply. FlipModel marks games it detects as DirectX 12 with a **DX12** badge (the exe imports `d3d12.dll`, the folder ships the DirectX 12 Agility SDK, or the running game has `d3d12.dll` loaded) and asks before applying to them.
+> **Does not work in DirectX 12.** DirectX 12 always presents through the flip model and ignores this flag. FlipModel looks for DirectX 12 (the exe imports `d3d12.dll`, the folder ships the DirectX 12 Agility SDK, or the running game has `d3d12.dll` loaded) and then for DirectX 11 (the exe, or the engine DLL it loads, names `D3D11CreateDevice`):
+>
+> - **DX11 / DX12**: the game contains both. The mode works when it runs in DirectX 11, so choose that in its graphics settings or launch options.
+> - **DX12**: no DirectX 11 was found, so the mode will most likely not take effect.
+>
+> FlipModel reminds you before applying to either. The badges come from the game's files; they cannot tell whether the game really offers a DirectX 11 setting.
 
 #### Games Windows never registered
 
@@ -154,7 +159,7 @@ Everything lives in `%LOCALAPPDATA%\FlipModel`:
 - `snapshots\` — saved FSE values for restore
 - `logs\` — session and crash logs
 - `icons\` — cached game icons (icons of games no longer listed are deleted after each scan)
-- `dx12-cache-v2.json` — DirectX 12 detection results, keyed by file size and date
+- `dx12-cache-v3.json` — DirectX 11/12 detection results, keyed by file size and date
 
 Logs rotate at 1 MB (`session.log` plus one `session.old.log`), only the last three registry backup runs are kept, and leftover admin-task files in `%TEMP%\FlipModel` are removed at startup.
 

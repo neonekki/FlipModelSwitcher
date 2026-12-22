@@ -6,35 +6,80 @@ using FlipModel.Core;
 
 namespace FlipModel.Flip;
 
+public enum Dx12Support { None, Only, Both }
+
 /// <summary>
-/// Guesses whether a game can render with Direct3D 12. DX12 always presents through the flip model and
-/// ignores the GameConfigStore flip flag, so FlipModel warns before applying to such a game.
+/// Guesses whether a game can render with Direct3D 12, and whether it can use Direct3D 11 instead. DX12 always
+/// presents through the flip model and ignores the GameConfigStore flip flag, so only the DX11 path can be switched.
 /// </summary>
 public static class Dx12Detector
 {
-    private static readonly ConcurrentDictionary<string, bool> Cache = new(StringComparer.OrdinalIgnoreCase);
-    private static string CachePath => Path.Combine(Paths.DataDir, "dx12-cache-v2.json");
+    private static readonly ConcurrentDictionary<string, Dx12Support> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static string CachePath => Path.Combine(Paths.DataDir, "dx12-cache-v3.json");
     private static bool _loaded;
 
-    /// <summary>True when the exe imports d3d12.dll, ships the DirectX 12 Agility SDK, or is running
-    /// with d3d12.dll loaded. Engines that load DirectX 12 at run time are only caught while running.</summary>
-    public static bool Uses(string exe)
+    /// <summary>DX12 signs: the exe imports d3d12.dll, ships the DirectX 12 Agility SDK, or is running with d3d12.dll
+    /// loaded. Engines that load DirectX 12 at run time are only caught while running. RunningNow is about the current
+    /// run only and never turns a game with both into a DX12-only one.</summary>
+    public static (Dx12Support Support, bool RunningNow) Detect(string exe)
     {
         Load();
-        if (LoadedInRunningProcess(exe)) return true;
+        var support = FromFiles(exe);
+        var runningNow = LoadedInRunningProcess(exe);
+        if (runningNow && support == Dx12Support.None) support = HasDx11(exe) ? Dx12Support.Both : Dx12Support.Only;
+        return (support, runningNow);
+    }
+
+    private static Dx12Support FromFiles(string exe)
+    {
         string key;
         try
         {
             var info = new FileInfo(exe);
             key = exe + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks;
         }
-        catch { return false; }
+        catch { return Dx12Support.None; }
         if (Cache.TryGetValue(key, out var hit)) return hit;
 
         var dir = Path.GetDirectoryName(exe) ?? "";
-        var result = Directory.Exists(Path.Combine(dir, "D3D12")) || File.Exists(Path.Combine(dir, "D3D12Core.dll")) || Contains(exe);
+        var dx12 = Directory.Exists(Path.Combine(dir, "D3D12")) || File.Exists(Path.Combine(dir, "D3D12Core.dll"))
+            || Imports(exe).Contains("d3d12.dll", StringComparer.OrdinalIgnoreCase);
+        var result = !dx12 ? Dx12Support.None : HasDx11(exe) ? Dx12Support.Both : Dx12Support.Only;
         Cache[key] = result;
         return result;
+    }
+
+    /// <summary>True when the game names the function that creates a DirectX 11 device. That covers imports and engines
+    /// that load d3d11.dll at run time, and leaves out DX12 games that only use D3D11On12CreateDevice. A DX12 game that
+    /// makes a DX11 device just for video still counts, so this means "has DX11 code", not "has a DX11 setting".</summary>
+    private static bool HasDx11(string exe)
+    {
+        if (HasText(exe, "D3D11CreateDevice")) return true;
+        if (HasText(exe, "D3D12CreateDevice")) return false;
+        // No renderer in the exe itself (Unity): look in the DLLs it imports from its own folder.
+        var dir = Path.GetDirectoryName(exe) ?? "";
+        return Imports(exe).Select(dll => Path.Combine(dir, dll)).Any(dll => File.Exists(dll) && HasText(dll, "D3D11CreateDevice"));
+    }
+
+    private static bool HasText(string path, string text)
+    {
+        try
+        {
+            var ascii = Encoding.ASCII.GetBytes(text);
+            var wide = Encoding.Unicode.GetBytes(text);
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var buffer = new byte[1024 * 1024];
+            var kept = 0;
+            for (int read; (read = fs.Read(buffer, kept, buffer.Length - kept)) > 0;)
+            {
+                var block = buffer.AsSpan(0, kept + read);
+                if (block.IndexOf(ascii) >= 0 || block.IndexOf(wide) >= 0) return true;
+                kept = Math.Min(block.Length, wide.Length); // a match can straddle two reads
+                block[^kept..].CopyTo(buffer);
+            }
+        }
+        catch { }
+        return false;
     }
 
     public static void Save()
@@ -46,28 +91,30 @@ public static class Dx12Detector
     {
         if (_loaded) return;
         _loaded = true;
-        try { File.Delete(Path.Combine(Paths.DataDir, "dx12-cache.json")); } catch { } // v1 string-search results
+        // v1 string-search results, v2 without the DX11 check
+        foreach (var old in new[] { "dx12-cache.json", "dx12-cache-v2.json" })
+            try { File.Delete(Path.Combine(Paths.DataDir, old)); } catch { }
         try
         {
-            if (File.Exists(CachePath) && JsonSerializer.Deserialize<Dictionary<string, bool>>(File.ReadAllText(CachePath)) is { } saved)
+            if (File.Exists(CachePath) && JsonSerializer.Deserialize<Dictionary<string, Dx12Support>>(File.ReadAllText(CachePath)) is { } saved)
                 foreach (var (k, v) in saved) Cache[k] = v;
         }
         catch { }
     }
-
-    /// <summary>True when the PE import table or delay-load table of the file names d3d12.dll.
-    /// A plain string search is not used: Unreal and Rockstar DX11 games carry an unused d3d12.dll string.</summary>
-    public static bool Contains(string path)
+    /// <summary>The DLLs named in the PE import table and delay-load table of the file.
+    /// For DX12 a plain string search is not used: Unreal and Rockstar DX11 games carry an unused d3d12.dll string.</summary>
+    private static List<string> Imports(string path)
     {
+        var names = new List<string>();
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var r = new BinaryReader(fs);
-            if (r.ReadUInt16() != 0x5A4D) return false; // MZ
+            if (r.ReadUInt16() != 0x5A4D) return names; // MZ
             fs.Position = 0x3C;
             var pe = r.ReadInt32();
             fs.Position = pe;
-            if (r.ReadUInt32() != 0x4550) return false; // PE\0\0
+            if (r.ReadUInt32() != 0x4550) return names; // PE\0\0
             fs.Position = pe + 6;
             int sections = r.ReadUInt16();
             fs.Position = pe + 20;
@@ -118,18 +165,18 @@ public static class Dx12Detector
                     var nameRva = r.ReadUInt32();
                     if (nameRva == 0) break;
                     var save = fs.Position;
-                    if (ReadName(nameRva).Equals("d3d12.dll", StringComparison.OrdinalIgnoreCase)) return true;
+                    names.Add(ReadName(nameRva));
                     fs.Position = save;
                 }
             }
         }
         catch { }
-        return false;
+        return names;
     }
 
     /// <summary>True when a running copy of the game has d3d12.dll loaded. Fails quietly for
     /// anti-cheat protected processes.</summary>
-    public static bool LoadedInRunningProcess(string exe)
+    private static bool LoadedInRunningProcess(string exe)
     {
         foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
         {

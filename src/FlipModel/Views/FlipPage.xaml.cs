@@ -155,13 +155,13 @@ public sealed partial class FlipPage : UserControl
         }
     }
 
-    /// <summary>Marks games that can render with DirectX 12. Runs after the list shows; results are cached.</summary>
+    /// <summary>Marks games that can render with DirectX 12, with or without a DirectX 11 path. Runs after the list shows; results are cached.</summary>
     private static async Task DetectDx12Async(List<GameVm> games)
     {
         foreach (var game in games)
         {
             var path = game.Path;
-            game.Dx12 = await Task.Run(() => Dx12Detector.Uses(path));
+            (game.Dx12, game.Dx12Now) = await Task.Run(() => Dx12Detector.Detect(path));
         }
         await Task.Run(Dx12Detector.Save);
     }
@@ -438,23 +438,32 @@ public sealed partial class FlipPage : UserControl
         var selected = SelectedPaths();
         if (selected.Count == 0 || ModeChoices.SelectedItem is not FlipMode mode) return;
 
-        var dx12 = Games.Where(g => g.Selected && g.Dx12).Select(g => g.Name).ToList();
-        if (dx12.Count > 0)
+        var dx12Only = Games.Where(g => g.Selected && g.Dx12 == Dx12Support.Only).Select(g => g.Name).ToList();
+        var both = Games.Where(g => g.Selected && g.Dx12 == Dx12Support.Both).Select(g => g.Name).ToList();
+        if (dx12Only.Count + both.Count > 0)
         {
+            static string Names(List<string> names)
+                => string.Join(", ", names.Take(6)) + (names.Count > 6 ? $" and {names.Count - 6} more" : "");
+            var notes = new List<string>();
+            if (dx12Only.Count > 0)
+                notes.Add("DirectX 12 detected, no DirectX 11 found: " + Names(dx12Only)
+                    + ". DirectX 12 always presents through the flip model and ignores this flip flag, so the mode will most likely not change.");
+            if (both.Count > 0)
+                notes.Add("Works only when run in DirectX 11: " + Names(both)
+                    + ". Choose DirectX 11 in the game's graphics settings or launch options.");
+            notes.Add("The compatibility flags still apply.");
             var warn = new ContentDialog
             {
                 XamlRoot = XamlRoot,
                 RequestedTheme = ActualTheme,
-                Title = "DirectX 12 detected",
-                Content = string.Join(", ", dx12.Take(6)) + (dx12.Count > 6 ? $" and {dx12.Count - 6} more" : "")
-                    + " can render with DirectX 12. DirectX 12 always presents through the flip model and ignores this flip flag, so the mode will only change if the game runs in DirectX 11 (pick it in the game's graphics settings or launch options). The compatibility flags still apply.",
-                PrimaryButtonText = "Apply anyway",
+                Title = dx12Only.Count > 0 ? "DirectX 12 detected" : "Works only in DirectX 11",
+                Content = new TextBlock { Text = string.Join("\n\n", notes), TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = dx12Only.Count > 0 ? "Apply anyway" : "Apply",
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Primary
             };
             if (await warn.ShowAsync() != ContentDialogResult.Primary) return;
         }
-
         var flags = mode.Flags ?? 0;
         if (mode.Id == "custom" && !FlipModes.TryParseCustom(CustomHexBox.Text, out flags))
         {
@@ -571,7 +580,8 @@ public sealed class GameVm : INotifyPropertyChanged
     private bool _selected;
     private bool _running;
     private bool _registered = true;
-    private bool _dx12;
+    private Dx12Support _dx12;
+    private bool _dx12Now;
     private string _flags = "";
     private ImageSource? _icon;
 
@@ -625,14 +635,30 @@ public sealed class GameVm : INotifyPropertyChanged
         set { if (_registered != value) { _registered = value; OnPropertyChanged(nameof(UnregisteredVisibility)); } }
     }
 
-    /// <summary>The game can render with DirectX 12, which ignores the flip flag.</summary>
-    public bool Dx12
+    /// <summary>Whether the game can render with DirectX 12, which ignores the flip flag.</summary>
+    public Dx12Support Dx12
     {
         get => _dx12;
-        set { if (_dx12 != value) { _dx12 = value; OnPropertyChanged(nameof(Dx12Visibility)); } }
+        set
+        {
+            if (_dx12 == value) return;
+            _dx12 = value;
+            OnPropertyChanged(nameof(Dx12Visibility));
+            OnPropertyChanged(nameof(Dx11And12Visibility));
+        }
     }
 
-    public Visibility Dx12Visibility => _dx12 ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>The running copy has DirectX 12 loaded. Says nothing about the next run.</summary>
+    public bool Dx12Now
+    {
+        get => _dx12Now;
+        set { if (_dx12Now != value) { _dx12Now = value; OnPropertyChanged(nameof(Dx11And12Tip)); } }
+    }
+
+    public Visibility Dx12Visibility => _dx12 == Dx12Support.Only ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility Dx11And12Visibility => _dx12 == Dx12Support.Both ? Visibility.Visible : Visibility.Collapsed;
+    public string Dx11And12Tip => (_dx12Now ? "Running with DirectX 12 right now. " : "")
+        + "This game contains both DirectX 11 and DirectX 12. The mode works when it runs in DirectX 11, so choose DirectX 11 in its graphics settings or launch options.";
     public Visibility FlagsVisibility => _flags.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     public Visibility RunningVisibility => _running ? Visibility.Visible : Visibility.Collapsed;
     public Visibility UnregisteredVisibility => _registered ? Visibility.Collapsed : Visibility.Visible;
