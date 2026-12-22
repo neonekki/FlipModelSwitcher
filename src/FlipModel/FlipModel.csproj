@@ -50,10 +50,34 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
     <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
+    <!-- Build tool only, used by TrimWindowsProjection. -->
+    <PackageReference Include="Microsoft.NET.ILLink.Tasks" Version="10.0.16" PrivateAssets="all" GeneratePathProperty="true" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources\**\*">
       <LogicalName>FlipModel.Resources.%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+  <!-- The Windows API projection is 24 MB and the app uses a sliver of it. PublishTrimmed needs a self-contained
+       app, so run the linker on this one file; every other assembly is kept whole. -->
+  <Target Name="TrimWindowsProjection" AfterTargets="ComputeResolvedFilesToPublishList">
+    <PropertyGroup>
+      <_LinkDir>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)linked\</_LinkDir>
+      <_LinkRsp>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)link.rsp</_LinkRsp>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LinkArg Include="@(IntermediateAssembly->'-a &quot;%(FullPath)&quot; all')" />
+      <_LinkArg Include="@(ReferencePath->'-reference &quot;%(FullPath)&quot;')" />
+      <_LinkArg Include="--action copy;--trim-mode copy;--action link Microsoft.Windows.SDK.NET" />
+      <_LinkArg Include="--skip-unresolved true;--notrimwarn" />
+      <_LinkArg Include="-out &quot;$(_LinkDir.TrimEnd('\'))&quot;" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_LinkRsp)" Lines="@(_LinkArg)" Overwrite="true" />
+    <Exec Command="&quot;$(NetCoreRoot)dotnet&quot; &quot;$(PkgMicrosoft_NET_ILLink_Tasks)\tools\net\illink.dll&quot; &quot;@$(_LinkRsp)&quot;" />
+    <ItemGroup>
+      <_WindowsProjection Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'Microsoft.Windows.SDK.NET.dll'" />
+      <ResolvedFileToPublish Remove="@(_WindowsProjection)" />
+      <ResolvedFileToPublish Include="@(_WindowsProjection->'$(_LinkDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+  </Target>
 </Project>
