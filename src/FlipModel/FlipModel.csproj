@@ -10,8 +10,8 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <SelfContained>true</SelfContained>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <SelfContained>false</SelfContained>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FlipModel</AssemblyName>
@@ -21,19 +21,22 @@
     <Product>FlipModel</Product>
     <Description>Per-executable flip model switcher for fullscreen games.</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <!-- No PDBs in the shipped folder; ReadyToRun is not worth the extra bytes. -->
+    <!-- No PDB next to the exe; ReadyToRun is not worth the extra bytes. -->
     <DebugType>none</DebugType>
     <PublishReadyToRun>false</PublishReadyToRun>
   </PropertyGroup>
-  <!-- One-file build: dotnet publish ... -p:PublishSingleFile=true
-       Windows App SDK requires EnableMsixTooling (embedded resources.pri) and
-       IncludeAllContentForSelfExtract (DLL SxS redirection). Compression cuts
-       the exe from ~165 MB to ~67 MB for ~0.5 s of extra first-launch work. -->
-  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+  <!-- Publishes one small exe. .NET 10 and the Windows App Runtime come from the PC; when one is missing,
+       the .NET host or the Windows App SDK bootstrapper shows a dialog that says where to get it.
+       WinUI needs EnableMsixTooling (embeds resources.pri) and IncludeAllContentForSelfExtract
+       (its files are looked up next to the app's base directory). -->
+  <PropertyGroup>
+    <PublishSingleFile>true</PublishSingleFile>
     <EnableMsixTooling>true</EnableMsixTooling>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <TrimPublishSingleFile>-SingleFile</TrimPublishSingleFile>
+    <!-- Tells WinUI, before anything runs, that the exe's files are in the extraction folder and not beside the exe. -->
+    <WindowsAppSdkUndockedRegFreeWinRTInitialize>true</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+    <!-- Its only output left is advice to bundle both runtimes. -->
+    <WindowsAppSDKSingleFileVerifyConfiguration>false</WindowsAppSDKSingleFileVerifyConfiguration>
   </PropertyGroup>
   <ItemGroup>
     <!-- Only the WinUI stack this app needs. The WindowsAppSDK meta-package also
@@ -53,30 +56,4 @@
       <LogicalName>FlipModel.Resources.%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
-  <ItemGroup>
-    <None Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-  <Target Name="CopyWinUIResourcesPublish" AfterTargets="Publish">
-    <ItemGroup>
-      <WinUIPublishResources Include="$(TargetDir)**\*.xbf" />
-      <WinUIPublishResources Include="$(TargetDir)$(TargetName).pri" Condition="Exists('$(TargetDir)$(TargetName).pri')" />
-    </ItemGroup>
-    <Copy SourceFiles="@(WinUIPublishResources)" DestinationFiles="@(WinUIPublishResources->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
-  </Target>
-  <!-- Drop non-English WinAppSDK payload before it is copied to the output. -->
-  <Target Name="ExcludeNonEnUsLocales" AfterTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents">
-    <ItemGroup>
-      <_NonEnUsMui Include="@(None)"
-                   Condition="'%(None.Extension)' == '.mui' and !$([System.String]::Copy('%(None.Link)').StartsWith('en-us\', System.StringComparison.OrdinalIgnoreCase))" />
-      <None Remove="@(_NonEnUsMui)" />
-    </ItemGroup>
-  </Target>
-  <!-- Keep the shipped folder English-only and free of debug/AI leftovers. -->
-  <Target Name="TrimPublishBloat" AfterTargets="Publish">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\build\trim-publish.ps1&quot; -PublishDir &quot;$(PublishDir).&quot; $(TrimPublishSingleFile)" />
-  </Target>
-  <!-- Single-file publishing can skip the LICENSE None item; make sure it ships. -->
-  <Target Name="CopyLicenseToPublish" AfterTargets="Publish" Condition="Exists('$(MSBuildProjectDirectory)\..\..\LICENSE')">
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\LICENSE" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
-  </Target>
 </Project>

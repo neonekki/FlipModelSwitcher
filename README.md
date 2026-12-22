@@ -20,11 +20,17 @@ FlipModel sets the presentation path each game uses — Legacy Flip, Independent
 
 ## Download
 
-Grab **`FlipModel.zip`** from the [latest release](https://github.com/neonekki/FlipModelSwitcher/releases/latest), extract it, and run `FlipModel.exe`.
+Download **`FlipModel.exe`** from the [latest release](https://github.com/neonekki/FlipModelSwitcher/releases/latest) and run it. It is one file (~40 MB), nothing to extract or install.
 
-It is a single self-contained executable (~67 MB). No .NET, Windows App SDK, or Visual C++ runtime install is required. The first launch unpacks its runtime into `%TEMP%\.net\FlipModel` (about 155 MB) and takes a second longer; later launches reuse it.
+Needs:
 
-> Windows 10 or 11, x64.
+- Windows 10 (1809 or newer) or Windows 11, x64
+- [.NET 10 Desktop Runtime x64](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe)
+- [Windows App Runtime 2.7 x64](https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-x64.exe), or a newer 2.x
+
+If one of the two runtimes is missing, Windows shows a message that says which one and offers the download.
+
+The first launch unpacks the app into `%TEMP%\.net\FlipModel` (about 40 MB); later launches reuse it.
 
 ## Quick start
 
@@ -136,19 +142,10 @@ Settings offers System (default), Light, Dark (grey) and OLED (pure black). Syst
 Requires the .NET 10 SDK and the Windows 10 SDK (19041).
 
 ```powershell
-dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 `
-  --self-contained true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=true `
-  -o dist\FlipModel
+dotnet publish src\FlipModel\FlipModel.csproj -c Release -o dist
 ```
 
-Output is `dist\FlipModel\FlipModel.exe` (one compressed file, ~67 MB) plus `LICENSE`. Copy the exe to any Windows 10/11 x64 machine and run it.
-
-Folder build (faster startup, no temp extraction):
-
-```powershell
-dotnet publish src\FlipModel\FlipModel.csproj -c Release -r win-x64 -p:Platform=x64 `
-  --self-contained true -p:WindowsAppSDKSelfContained=true -o dist\FlipModel-folder
-```
+Output is one file, `dist\FlipModel.exe`. It uses the .NET and Windows App runtimes installed on the PC (see [Download](#download)).
 
 ## Data & state
 
