@@ -69,7 +69,7 @@ Entries that exist but miss some of these values (for example ones made by FlipM
 - Shows each game's current mode, a **Running** badge, and a warning when Windows has not registered the executable yet (launch the game once, then apply)
 - Writes every duplicate GameConfigStore entry Windows keeps for one executable
 - Right-click a game to open its folder, copy its path, or see its change history
-- **PresentMon guide** next to the mode list explains each present mode
+- **PresentMon guide** above the mode list explains each present mode
 - Optional **Disable fullscreen optimizations** and **High DPI override** compatibility-layer flags, per user or for all users
 - Registry backup before the first write, plus per-game snapshots for restore
 - Evidence notes and experimental warnings on risky modes
@@ -91,7 +91,7 @@ The High DPI override sets the `HIGHDPIAWARE` layer token, the same value the Pr
 
 Apply the flags to the executable that actually owns the window, not just the launcher. FiveM, for example, runs `FiveM_bXXXX_GTAProcess.exe` from `%LOCALAPPDATA%\FiveM\FiveM.app\data\cache\subprocess`; that file name changes with FiveM updates, so add the current one with **Add .exe**.
 
-### System row
+### System page
 
 - **Multiplane overlay (MPO)** toggle — writes or removes `HKLM\SOFTWARE\Microsoft\Windows\Dwm\OverlayTestMode` (administrator; restart Windows for it to take effect)
 - **Set optimal FSE flags** — writes five GameDVR values that prefer true exclusive fullscreen over borderless flip:
@@ -104,17 +104,19 @@ Apply the flags to the executable that actually owns the window, not just the la
 
 ### Elevation and activity
 
-The UI runs unelevated. Admin actions go through `FlipModel.exe --elevated-task <request>` with a standard UAC prompt. The elevated process writes to the signed-in user's registry hive and data folder, so it also works when a standard account elevates with an administrator's password. Every flip action and task streams into the Activity pane and `%LOCALAPPDATA%\FlipModel\logs\session.log`; **History** in the Activity pane lists every change FlipModel has made.
+The UI runs unelevated. Admin actions go through `FlipModel.exe --elevated-task <request>` with a standard UAC prompt. The elevated process writes to the signed-in user's registry hive and data folder, so it also works when a standard account elevates with an administrator's password. Every flip action and task streams into the Activity page and `%LOCALAPPDATA%\FlipModel\logs\session.log`; **History** on the Activity page lists every change FlipModel has made.
 
 Keyboard: `Ctrl+F` focuses search, `F5` rescans.
 
-The animated background pauses whenever FlipModel loses focus, and can be turned off in Settings.
+### Theme
+
+Settings offers System (default), Light, Dark (grey) and OLED (pure black). System follows Windows, and picks OLED when the Windows taskbar is black. The OLED theme has a faint animated background that pauses whenever FlipModel loses focus, and can be turned off in Settings.
 
 ## Screenshots
 
 <div align="center">
 
-| OLED black | Gray white |
+| OLED | Light |
 |:---:|:---:|
 | <a href="docs/screenshots/main.png"><img src="docs/screenshots/main.png" width="440" alt="FlipModel in OLED black" /></a> | <a href="docs/screenshots/light.png"><img src="docs/screenshots/light.png" width="440" alt="FlipModel in gray white" /></a> |
 

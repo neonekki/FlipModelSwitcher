@@ -5,15 +5,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
-using Color = Windows.UI.Color;
 
 namespace FlipModel.Controls;
 
-/// <summary>
-/// Slow drifting web of thin threads drawn behind the app shell.
-/// Dark theme paints pure OLED black with white threads; light theme
-/// paints a soft gray-white surface with smoke-gray threads.
-/// </summary>
+/// <summary>Faint drifting web of dots and threads behind the app shell. Shown in the OLED theme only.</summary>
 public sealed class SpiderWebBackground : Canvas
 {
     private sealed class Node
@@ -26,19 +21,20 @@ public sealed class SpiderWebBackground : Canvas
     }
 
     private const int MaxLines = 420;
+    private const double LinkDistance = 140;
+    private const double DotSize = 2.4;
+    private const double DotOpacity = 0.14;
+    private const double LineOpacity = 0.07;
 
     private readonly List<Node> _nodes = new();
     private readonly List<Line> _lines = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly Random _random = new(0x5EED1);
+    private readonly SolidColorBrush _brush = new(Colors.White);
 
     private DateTime _lastFrame = DateTime.UtcNow;
-    private double _time;
-    private double _threshold = 180;
-    private bool _dark = true;
     private bool _buildQueued;
-    private bool _animate = true;
-
+    private bool _animate;
     /// <summary>Runs or freezes the drift. Frozen, the web stays drawn and costs no frames.
     /// Also off when Windows "Animation effects" is disabled.</summary>
     public bool Animate
@@ -52,44 +48,14 @@ public sealed class SpiderWebBackground : Canvas
         }
     }
 
-    private SolidColorBrush _lineBrush = new(Colors.White);
-    private SolidColorBrush _dotBrush = new(Colors.White);
-    private double _lineBase = 0.16;
-    private double _dotBase = 0.55;
-
     public SpiderWebBackground()
     {
         IsHitTestVisible = false;
-        Background = new SolidColorBrush(Colors.Black);
 
         _timer.Tick += (_, _) => Tick();
         Loaded += (_, _) => Animate = _animate;
         Unloaded += (_, _) => _timer.Stop();
         SizeChanged += (_, _) => QueueBuild();
-    }
-
-    /// <summary>Switch the web palette between OLED black and gray-white.</summary>
-    public void SetTheme(bool dark)
-    {
-        _dark = dark;
-        Background = new SolidColorBrush(dark
-            ? Colors.Black
-            : Color.FromArgb(255, 246, 246, 248));
-        _lineBrush = new SolidColorBrush(dark
-            ? Colors.White
-            : Color.FromArgb(255, 38, 38, 44));
-        _dotBrush = new SolidColorBrush(dark
-            ? Colors.White
-            : Color.FromArgb(255, 38, 38, 44));
-        _lineBase = dark ? 0.16 : 0.14;
-        _dotBase = dark ? 0.55 : 0.42;
-
-        foreach (var line in _lines) line.Stroke = _lineBrush;
-        foreach (var node in _nodes)
-        {
-            node.Dot.Fill = _dotBrush;
-            node.Dot.Opacity = _dotBase;
-        }
     }
 
     private void QueueBuild()
@@ -115,15 +81,14 @@ public sealed class SpiderWebBackground : Canvas
         _nodes.Clear();
         _lines.Clear();
 
-        var count = Math.Clamp((int)(width * height / 15000.0), 42, 78);
-        _threshold = Math.Clamp(Math.Min(width, height) * 0.22, 130, 220);
+        var count = Math.Min((int)(width * height / 22000.0), 90);
 
         for (var i = 0; i < MaxLines; i++)
         {
             var line = new Line
             {
-                Stroke = _lineBrush,
-                StrokeThickness = 0.8,
+                Stroke = _brush,
+                StrokeThickness = 1,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
                 Opacity = 0
@@ -135,14 +100,13 @@ public sealed class SpiderWebBackground : Canvas
         for (var i = 0; i < count; i++)
         {
             var angle = _random.NextDouble() * Math.PI * 2;
-            var speed = 6 + _random.NextDouble() * 12;
-            var size = 1.6 + _random.NextDouble() * 1.6;
+            var speed = 8 + _random.NextDouble() * 4;
             var dot = new Ellipse
             {
-                Width = size,
-                Height = size,
-                Fill = _dotBrush,
-                Opacity = _dotBase * (0.55 + _random.NextDouble() * 0.45)
+                Width = DotSize,
+                Height = DotSize,
+                Fill = _brush,
+                Opacity = DotOpacity
             };
 
             var node = new Node
@@ -154,8 +118,8 @@ public sealed class SpiderWebBackground : Canvas
                 Dot = dot
             };
 
-            Canvas.SetLeft(dot, node.X - size / 2);
-            Canvas.SetTop(dot, node.Y - size / 2);
+            Canvas.SetLeft(dot, node.X - DotSize / 2);
+            Canvas.SetTop(dot, node.Y - DotSize / 2);
             _nodes.Add(node);
             Children.Add(dot);
         }
@@ -174,7 +138,6 @@ public sealed class SpiderWebBackground : Canvas
         var now = DateTime.UtcNow;
         var delta = Math.Min(0.08, (now - _lastFrame).TotalSeconds);
         _lastFrame = now;
-        _time += delta;
 
         foreach (var node in _nodes)
         {
@@ -187,11 +150,10 @@ public sealed class SpiderWebBackground : Canvas
             if (node.Y < 16) { node.Y = 16; node.VY = Math.Abs(node.VY); }
             else if (node.Y > height - 16) { node.Y = height - 16; node.VY = -Math.Abs(node.VY); }
 
-            Canvas.SetLeft(node.Dot, node.X - node.Dot.Width / 2);
-            Canvas.SetTop(node.Dot, node.Y - node.Dot.Height / 2);
+            Canvas.SetLeft(node.Dot, node.X - DotSize / 2);
+            Canvas.SetTop(node.Dot, node.Y - DotSize / 2);
         }
 
-        var pulse = 0.9 + 0.1 * Math.Sin(_time * 0.55);
         var used = 0;
 
         for (var i = 0; i < _nodes.Count && used < _lines.Count; i++)
@@ -203,7 +165,7 @@ public sealed class SpiderWebBackground : Canvas
                 var dx = a.X - b.X;
                 var dy = a.Y - b.Y;
                 var distanceSquared = dx * dx + dy * dy;
-                if (distanceSquared > _threshold * _threshold) continue;
+                if (distanceSquared > LinkDistance * LinkDistance) continue;
 
                 var distance = Math.Sqrt(distanceSquared);
                 var line = _lines[used++];
@@ -211,7 +173,7 @@ public sealed class SpiderWebBackground : Canvas
                 line.Y1 = a.Y;
                 line.X2 = b.X;
                 line.Y2 = b.Y;
-                line.Opacity = Math.Max(0.012, _lineBase * pulse * (1.0 - distance / _threshold));
+                line.Opacity = LineOpacity * (1.0 - distance / LinkDistance);
             }
         }
 

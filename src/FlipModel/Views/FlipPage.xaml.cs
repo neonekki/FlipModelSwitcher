@@ -7,13 +7,11 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using FlipModel.Core;
 using FlipModel.Flip;
-using FlipModel.Tweaks;
 
 namespace FlipModel.Views;
 
@@ -22,10 +20,8 @@ public sealed partial class FlipPage : UserControl
     private bool _scanning;
     private bool _busy;
     private bool _loaded;
-    private bool _mpoUpdating;
 
     public List<FlipMode> Modes { get; } = FlipModes.All;
-    public event EventHandler<TaskRequestEventArgs>? TaskRequested;
     public ObservableCollection<GameVm> Games { get; } = new();
     public ObservableCollection<GameVm> VisibleGames { get; } = new();
 
@@ -38,7 +34,6 @@ public sealed partial class FlipPage : UserControl
         {
             if (_loaded) return;
             _loaded = true;
-            RefreshSystemState();
             SelectInitialMode();
             await ScanAsync();
         };
@@ -58,7 +53,7 @@ public sealed partial class FlipPage : UserControl
         ToolTipService.SetToolTip(StatusText, text);
     }
 
-    /// <summary>Shows a progress line in the footer and records it in the Activity pane and session log.</summary>
+    /// <summary>Shows a progress line in the footer and records it in the Activity page and session log.</summary>
     private void Report(string line)
     {
         AppLog.Write(line);
@@ -102,75 +97,12 @@ public sealed partial class FlipPage : UserControl
         }
     }
 
-    // ---------------------------------------------------------------- MPO
-
-    public void RefreshMpoState()
-    {
-        var enabled = SystemTweaks.MpoEnabled();
-        _mpoUpdating = true;
-        try
-        {
-            MpoToggle.IsEnabled = enabled is not null;
-            MpoToggle.IsOn = enabled != false;
-            MpoStatusText.Text = enabled switch
-            {
-                true => "On · Hardware Composed",
-                false => "Off · Hardware",
-                null => "Could not read the registry value."
-            };
-        }
-        finally
-        {
-            _mpoUpdating = false;
-        }
-    }
-
-    private void Mpo_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_mpoUpdating) return;
-        var enable = MpoToggle.IsOn;
-        MpoStatusText.Text = enable ? "On · waiting for approval..." : "Off · waiting for approval...";
-        TaskRequested?.Invoke(this, new TaskRequestEventArgs(enable ? "mpo_on" : "mpo_off"));
-    }
-
-    // ---------------------------------------------------------------- FSE
-
-    public void RefreshFseState()
-    {
-        var applied = SystemTweaks.FseApplied();
-        var saved = SystemTweaks.FseHasSnapshot();
-        FseRestoreButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
-        FseStatusText.Text = applied ? "Set · relaunch game" : saved ? "Changed" : "Not set";
-        FseStatusText.Foreground = applied ? ThemeManager.Success : ThemeManager.Muted;
-    }
-
-    public void RefreshSystemState()
-    {
-        RefreshMpoState();
-        RefreshFseState();
-    }
-
     /// <summary>Re-reads registry state and running games, for example when the window regains focus.</summary>
     public void RefreshState()
     {
         if (!_loaded || _busy || _scanning) return;
-        RefreshSystemState();
         LoadFlags();
         if (ChangedOnly.IsChecked == true) RefreshVisible();
-    }
-
-    private void SetFse_Click(object sender, RoutedEventArgs e)
-    {
-        FseStatusText.Text = "Writing the GameDVR flags...";
-        FseStatusText.Foreground = ThemeManager.Accent;
-        TaskRequested?.Invoke(this, new TaskRequestEventArgs("fse_optimal"));
-    }
-
-    private void RestoreFse_Click(object sender, RoutedEventArgs e)
-    {
-        FseStatusText.Text = "Restoring the previous flags...";
-        FseStatusText.Foreground = ThemeManager.Accent;
-        TaskRequested?.Invoke(this, new TaskRequestEventArgs("fse_restore"));
     }
 
     // ---------------------------------------------------------------- scan
@@ -407,15 +339,10 @@ public sealed partial class FlipPage : UserControl
         foreach (var game in Games) game.Selected = false;
     }
 
-    private void FocusSearch_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        SearchBox.Focus(FocusState.Keyboard);
-        args.Handled = true;
-    }
+    public void FocusSearch() => SearchBox.Focus(FocusState.Keyboard);
 
-    private async void Rescan_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    public async void Rescan()
     {
-        args.Handled = true;
         if (!_busy) await ScanAsync();
     }
 
@@ -484,9 +411,9 @@ public sealed partial class FlipPage : UserControl
         {
             var row = new StackPanel { Spacing = 1 };
             var target = exe is null && h.ExePath.Length > 0 ? "  ·  " + Path.GetFileName(h.ExePath) : "";
-            row.Children.Add(new TextBlock { Text = h.Action + target, FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            row.Children.Add(new TextBlock { Text = h.Detail, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
-            row.Children.Add(new TextBlock { Text = h.Time, FontSize = 10.5, Foreground = ThemeManager.Muted });
+            row.Children.Add(new TextBlock { Text = h.Action + target, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            row.Children.Add(new TextBlock { Text = h.Detail, FontSize = 12, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            row.Children.Add(new TextBlock { Text = h.Time, FontSize = 11, Foreground = ThemeManager.Muted });
             panel.Children.Add(row);
         }
 

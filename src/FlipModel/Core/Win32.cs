@@ -19,6 +19,25 @@ public static class Win32
 
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    private delegate IntPtr SubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, UIntPtr id, UIntPtr data);
+    [DllImport("comctl32.dll")]
+    private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, UIntPtr id, UIntPtr data);
+    [DllImport("comctl32.dll")]
+    private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+    private static SubclassProc? _colorWatcher; // keeps the callback alive for native code
+
+    /// <summary>Runs the action whenever Windows announces new theme, accent or taskbar colours.</summary>
+    public static void OnColorsChanged(IntPtr hwnd, Action changed)
+    {
+        const uint SettingChange = 0x001A;
+        _colorWatcher = (window, message, wParam, lParam, _, _) =>
+        {
+            if (message == SettingChange && lParam != IntPtr.Zero && Marshal.PtrToStringUni(lParam) == "ImmersiveColorSet") changed();
+            return DefSubclassProc(window, message, wParam, lParam);
+        };
+        SetWindowSubclass(hwnd, _colorWatcher, 1, 0);
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")]

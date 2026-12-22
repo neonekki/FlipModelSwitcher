@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using FlipModel.Core;
 using FlipModel.Views;
@@ -13,6 +16,8 @@ public sealed partial class MainWindow : Window
 {
     private readonly TaskRunner _runner = new();
     private readonly ObservableCollection<string> _log = new();
+    private static readonly string[] ThemeModes = ["system", "light", "dark", "oled"];
+    private bool _active;
 
     public static string Version
     {
@@ -27,49 +32,55 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = "FlipModel";
-        VersionText.Text = Version;
+        VersionText.Text = "v" + Version;
+        AboutText.Text = "FlipModel " + Version + "  ·  WinUI 3  ·  .NET 10  ·  GPLv3";
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 
         var settings = SettingsStore.Current;
         RestoreWindow(settings);
         LoadWindowIcon();
 
         ActivityLog.ItemsSource = _log;
-        FlipView.TaskRequested += (_, e) => RunTask(e.TaskId, e.Payload);
+        SystemView.TaskRequested += (_, e) => RunTask(e.TaskId, e.Payload);
 
         AppLog.Line += AppendLog;
         _runner.RunningChanged += running => Ui.Post(() => UpdateRunning(running));
         _runner.Completed += (label, ok) => Ui.Post(() =>
         {
-            FlipView.RefreshSystemState();
+            SystemView.Refresh();
             ActivityProgress.IsActive = false;
             ActivityStatusText.Text = ok ? "Finished: " + label : "Finished with issues: " + label;
             ActivityStatusDot.Fill = ok ? ThemeManager.Success : ThemeManager.Warning;
-            ActivityDot.Fill = ok ? ThemeManager.Success : ThemeManager.Warning;
-            ActivityDot.Visibility = Visibility.Visible;
+            ShowActivityDot(ok ? ThemeManager.Success : ThemeManager.Warning);
         });
 
         Root.Loaded += (_, _) => UpdateTitleBarInset();
-        Root.ActualThemeChanged += (_, _) =>
-        {
-            ThemeManager.Refresh(this);
-            UpdateWebTheme();
-            UpdateThemeGlyph();
-        };
+        ThemeManager.Changed += UpdateWeb;
+        Win32.OnColorsChanged(WinRT.Interop.WindowNative.GetWindowHandle(this),
+            () => DispatcherQueue.TryEnqueue(() => ThemeManager.Refresh(this)));
         Closed += Window_Closed;
         Activated += (_, e) =>
         {
-            var active = e.WindowActivationState != WindowActivationState.Deactivated;
-            // The animated background only runs while FlipModel has focus, so it never competes with a game.
-            WebBackground.Animate = active && SettingsStore.Current.AnimatedBackground;
-            if (active) FlipView.RefreshState();
+            _active = e.WindowActivationState != WindowActivationState.Deactivated;
+            UpdateWeb();
+            if (!_active) return;
+            SystemView.Refresh();
+            FlipView.RefreshState();
         };
 
         ThemeManager.Apply(this, settings.Theme);
-        UpdateWebTheme();
-        UpdateThemeGlyph();
+        ThemeBox.SelectedIndex = Math.Max(0, Array.IndexOf(ThemeModes, settings.Theme));
+        ThemeBox.SelectionChanged += (_, _) => ApplyTheme(ThemeModes[ThemeBox.SelectedIndex]);
+        AnimateToggle.IsOn = settings.AnimatedBackground;
+        AnimateToggle.Toggled += (_, _) =>
+        {
+            SettingsStore.Current.AnimatedBackground = AnimateToggle.IsOn;
+            SettingsStore.Save();
+            UpdateWeb();
+        };
         UpdateActivityStatus();
     }
 
@@ -79,8 +90,9 @@ public sealed partial class MainWindow : Window
         var scale = Math.Max(1.0, Win32.GetDpiForWindow(handle) / 96.0);
         var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         var work = display.WorkArea;
-        var width = (int)Math.Clamp(settings.WindowWidth * scale, 900 * scale, work.Width * 0.96);
-        var height = (int)Math.Clamp(settings.WindowHeight * scale, 640 * scale, work.Height * 0.96);
+        // Min over Max, not Clamp: at 200% on a 1080p screen the smallest size is larger than the screen.
+        var width = (int)Math.Min(Math.Max(settings.WindowWidth, 900) * scale, work.Width * 0.96);
+        var height = (int)Math.Min(Math.Max(settings.WindowHeight, 640) * scale, work.Height * 0.96);
         AppWindow.Resize(new SizeInt32(width, height));
         AppWindow.Move(new PointInt32(
             work.X + Math.Max(0, (work.Width - width) / 2),
@@ -108,124 +120,68 @@ public sealed partial class MainWindow : Window
             var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var scale = Math.Max(1.0, Win32.GetDpiForWindow(handle) / 96.0);
             var inset = Math.Max(138.0, AppWindow.TitleBar.RightInset / scale);
-            TitleActions.Margin = new Thickness(0, 0, inset + 8, 0);
+            GitHubButton.Margin = new Thickness(0, 0, inset, 0);
         }
         catch { }
     }
 
-    private void Theme_Click(object sender, RoutedEventArgs e)
-        => ApplyTheme(ThemeManager.IsDark ? "light" : "dark");
+    private void GitHub_Click(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo("https://github.com/neonekki/FlipModelSwitcher") { UseShellExecute = true }); } catch { }
+    }
 
     private void ApplyTheme(string theme)
     {
         SettingsStore.Current.Theme = theme;
         SettingsStore.Save();
         ThemeManager.Apply(this, theme);
-        UpdateThemeGlyph();
     }
 
-    private void UpdateWebTheme() => WebBackground.SetTheme(ThemeManager.IsDark);
-
-    private void UpdateThemeGlyph()
+    // The animated background only runs while FlipModel has focus, so it never competes with a game.
+    private void UpdateWeb()
     {
-        ThemeGlyph.Glyph = ThemeManager.IsDark ? "\uE706" : "\uE708";
-        ToolTipService.SetToolTip(ThemeButton, ThemeManager.IsDark ? "Switch to light" : "Switch to dark");
+        WebBackground.Visibility = ThemeManager.IsOled ? Visibility.Visible : Visibility.Collapsed;
+        WebBackground.Animate = _active && ThemeManager.IsOled && SettingsStore.Current.AnimatedBackground;
     }
 
-    private async void Settings_Click(object sender, RoutedEventArgs e)
+    private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        var panel = new StackPanel { Spacing = 16, MinWidth = 380 };
-        panel.Children.Add(new TextBlock { Text = "APPEARANCE", Style = (Style)Application.Current.Resources["SectionLabel"] });
-
-        ContentDialog? dialog = null;
-        var themes = new RadioButtons { MaxColumns = 3 };
-        themes.Items.Add("System");
-        themes.Items.Add("OLED black");
-        themes.Items.Add("Gray white");
-        themes.SelectedIndex = SettingsStore.Current.Theme switch { "dark" => 1, "light" => 2, _ => 0 };
-        themes.SelectionChanged += (_, _) =>
-        {
-            var mode = themes.SelectedIndex switch { 1 => "dark", 2 => "light", _ => "system" };
-            ApplyTheme(mode);
-            if (dialog is not null) dialog.RequestedTheme = Root.RequestedTheme;
-        };
-        panel.Children.Add(themes);
-
-        var animate = new ToggleSwitch
-        {
-            Header = "Animated background",
-            IsOn = SettingsStore.Current.AnimatedBackground,
-            OnContent = "On (pauses when FlipModel is not focused)",
-            OffContent = "Off"
-        };
-        animate.Toggled += (_, _) =>
-        {
-            SettingsStore.Current.AnimatedBackground = animate.IsOn;
-            SettingsStore.Save();
-            WebBackground.Animate = animate.IsOn;
-        };
-        panel.Children.Add(animate);
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "FlipModel writes every change locally and keeps a snapshot so it can be restored. Task logs live in the data folder.",
-            Style = (Style)Application.Current.Resources["MutedText"]
-        });
-
-        var folders = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
-        var dataButton = new Button { Content = "Open data folder" };
-        dataButton.Click += (_, _) => Win32.OpenFolder(Paths.DataDir);
-        var logButton = new Button { Content = "Open logs" };
-        logButton.Click += (_, _) => Win32.OpenFolder(Paths.LogDir);
-        var backupButton = new Button { Content = "Open registry backups" };
-        backupButton.Click += (_, _) => Win32.OpenFolder(Paths.BackupDir);
-        folders.Children.Add(dataButton);
-        folders.Children.Add(logButton);
-        folders.Children.Add(backupButton);
-        panel.Children.Add(folders);
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Flip flags are undocumented. Verify results with PresentMon and restore the previous value if a game stutters, flickers or shows a black screen.",
-            Style = (Style)Application.Current.Resources["SmallText"]
-        });
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "FlipModel " + Version + "  ·  WinUI 3  ·  .NET 10  ·  GPLv3",
-            Style = (Style)Application.Current.Resources["SmallText"],
-            Margin = new Thickness(0, 4, 0, 0)
-        });
-
-        dialog = new ContentDialog
-        {
-            XamlRoot = Root.XamlRoot,
-            RequestedTheme = Root.RequestedTheme,
-            Title = "Settings",
-            Content = panel,
-            CloseButtonText = "Done",
-            DefaultButton = ContentDialogButton.Close
-        };
-        await dialog.ShowAsync();
+        FlipView.Visibility = args.SelectedItemContainer == GamesItem ? Visibility.Visible : Visibility.Collapsed;
+        SystemView.Visibility = args.SelectedItemContainer == SystemItem ? Visibility.Visible : Visibility.Collapsed;
+        ActivityView.Visibility = args.SelectedItemContainer == ActivityItem ? Visibility.Visible : Visibility.Collapsed;
+        SettingsView.Visibility = args.SelectedItemContainer == SettingsItem ? Visibility.Visible : Visibility.Collapsed;
+        if (args.SelectedItemContainer == ActivityItem) ActivityDot.Visibility = Visibility.Collapsed;
     }
 
-    private void Activity_Click(object sender, RoutedEventArgs e)
+    private void FocusSearch_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        ActivitySplit.IsPaneOpen = !ActivitySplit.IsPaneOpen;
-        if (ActivitySplit.IsPaneOpen) ActivityDot.Visibility = Visibility.Collapsed;
+        args.Handled = true;
+        Nav.SelectedItem = GamesItem;
+        FlipView.UpdateLayout(); // a page that was just shown cannot take focus before layout
+        FlipView.FocusSearch();
     }
 
-    private void CloseActivity_Click(object sender, RoutedEventArgs e) => ActivitySplit.IsPaneOpen = false;
+    private void Rescan_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        FlipView.Rescan();
+    }
+
+    private void OpenDataFolder_Click(object sender, RoutedEventArgs e) => Win32.OpenFolder(Paths.DataDir);
+
+    private void OpenBackupFolder_Click(object sender, RoutedEventArgs e) => Win32.OpenFolder(Paths.BackupDir);
 
     private void UpdateRunning(bool running)
     {
         ActivityProgress.IsActive = running;
         UpdateActivityStatus();
-        if (running)
-        {
-            ActivityDot.Fill = ThemeManager.Accent;
-            ActivityDot.Visibility = Visibility.Visible;
-        }
+        if (running) ShowActivityDot(ThemeManager.Accent);
+    }
+
+    private void ShowActivityDot(Brush brush)
+    {
+        ActivityDot.Background = brush;
+        ActivityDot.Visibility = ActivityView.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void UpdateActivityStatus()
@@ -259,13 +215,12 @@ public sealed partial class MainWindow : Window
     {
         if (_runner.IsRunning)
         {
-            ActivitySplit.IsPaneOpen = true;
+            Nav.SelectedItem = ActivityItem;
             AppendLog("A task is already running. Wait for it to finish.");
-            FlipView.RefreshSystemState();
+            SystemView.Refresh();
             return;
         }
-        ActivitySplit.IsPaneOpen = true;
-        ActivityDot.Visibility = Visibility.Collapsed;
+        Nav.SelectedItem = ActivityItem;
         ActivityProgress.IsActive = true;
         ActivityStatusText.Text = "Starting: " + (TaskCatalog.Get(id)?.Label ?? id);
         ActivityStatusDot.Fill = ThemeManager.Accent;

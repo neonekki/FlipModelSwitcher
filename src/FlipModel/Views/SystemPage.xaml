@@ -1,0 +1,62 @@
+<UserControl x:Class="FlipModel.Views.SystemPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer>
+        <Grid Padding="28,24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="1000"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="System" Style="{StaticResource PageTitle}"/>
+                <TextBlock Text="Windows settings that decide how fullscreen games are presented. They apply to every game."
+                           Style="{StaticResource PageSubtitle}"/>
+
+                <StackPanel Spacing="12">
+                    <Border Style="{StaticResource Card}"
+                            ToolTipService.ToolTip="MPO toggles the system-wide DWM OverlayTestMode value.">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Multiplane overlay (MPO)" Style="{StaticResource CardTitle}"/>
+                                <TextBlock Text="System-wide setting. Needs an administrator prompt; restart Windows after changing."
+                                           Style="{StaticResource BodyText}"/>
+                                <TextBlock x:Name="MpoStatusText" Text="On · Hardware Composed" Style="{StaticResource MutedText}"/>
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MpoToggle" Grid.Column="1" OnContent="On" OffContent="Off" MinWidth="0"
+                                          VerticalAlignment="Center" Toggled="Mpo_Toggled"
+                                          AutomationProperties.Name="Multiplane overlay (MPO)"
+                                          ToolTipService.ToolTip="System-wide setting. Restart Windows after changing."/>
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}"
+                            ToolTipService.ToolTip="FSE writes HKCU\System\GameConfigStore: GameDVR_DSEBehavior=2, GameDVR_DXGIHonorFSEWindowsCompatible=0, GameDVR_FSEBehavior=2, GameDVR_FSEBehaviorMode=1, GameDVR_HonorUserFSEBehaviorMode=1.">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Fullscreen exclusive (FSE)" Style="{StaticResource CardTitle}"/>
+                                <TextBlock Text="Sets five GameDVR flags that prefer true exclusive fullscreen over borderless flip. Relaunch the game after setting."
+                                           Style="{StaticResource BodyText}"/>
+                                <TextBlock x:Name="FseStatusText" Text="Not set." Style="{StaticResource MutedText}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button x:Name="FseRestoreButton" Content="Restore flags" Style="{StaticResource CompactButton}"
+                                        Click="RestoreFse_Click" Visibility="Collapsed"
+                                        AutomationProperties.Name="Restore FSE flags"/>
+                                <Button x:Name="FseButton" Content="Set optimal FSE flags" Style="{StaticResource CompactButton}"
+                                        Click="SetFse_Click" AutomationProperties.Name="Set optimal FSE flags"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

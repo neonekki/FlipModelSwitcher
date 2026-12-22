@@ -2,7 +2,7 @@ using System.IO;
 
 namespace FlipModel.Core;
 
-/// <summary>One place every task and flip action reports to: the Activity pane and session.log.</summary>
+/// <summary>One place every task and flip action reports to: the Activity page and session.log.</summary>
 public static class AppLog
 {
     private static readonly object Gate = new();
